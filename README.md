@@ -1,0 +1,58 @@
+# StudyFlow
+
+Studienplanung und Materialnachverfolgung. Anforderungen: `URS_StudyFlow.md` (liegt neben dem Repo, nicht darin).
+
+Stand: Anmeldung und Rollenmatrix, Änderungsprotokoll, Stammdaten, Studienvorlagen, Studiendesign mit Versionen und
+Status, Materialbedarfsberechnung. Bestellungen, Wareneingang, Geräteimport, Archiv und Dashboards folgen.
+
+## Aufbau
+
+- `backend/` FastAPI, SQLAlchemy, SQLite (Datei in `APP_DATA_DIR`)
+- `frontend/` React, Vite, TypeScript; `npm run build` erzeugt `frontend/dist`, das das Backend selbst ausliefert
+- `start.bat` Startskript für den Server (ohne Eingabe, ohne Setup)
+
+## Entwicklung
+
+```bat
+python -m venv venv
+venv\Scripts\pip install -r requirements-dev.txt
+cd backend && ..\venv\Scripts\python -m pytest
+cd ..\frontend && npm ci && npm run build
+```
+
+Lokaler Start: `.env` aus `.env.example` kopieren, `start.bat` ausführen. Frontend-Entwicklung mit
+`npm run dev` (Proxy auf `VITE_API_TARGET`, Standard `http://127.0.0.1:8530`).
+
+Demo-Stammdaten aus der Tetris-Arbeitsmappe (Quelldatei nicht im Repo):
+
+```bat
+cd backend && ..\venv\Scripts\python scripts\seed_from_tetris.py --source <pfad.xlsx>
+```
+
+## Datenbank
+
+SQLite; das Schema verwaltet Alembic (`backend/migrations`) und wird beim Start automatisch auf den neuesten Stand gebracht.
+Neue Migration nach Modelländerung: `cd backend && ..\venv\Scripts\python -c "from alembic import command; from app.migrate import alembic_config; from app.config import get_settings; command.revision(alembic_config(get_settings().resolved_database_url), message='...', autogenerate=True)"`
+(gegen eine auf dem aktuellen Stand migrierte Datenbank ausführen).
+
+## Umgebungsvariablen
+
+Siehe `.env.example`; jede vom Code gelesene Variable steht dort.
+
+## Anmeldung
+
+- `AUTH_MODE=dev`: fester Testbenutzer `DEV_USER`; mit dem Header `X-Dev-User` lässt sich der Benutzer zum Testen von Rollen wechseln.
+- `AUTH_MODE=prod`: Das IIS-Gateway authentifiziert per Windows-Anmeldung und reicht die Identität als Header weiter
+  (`AUTH_USER_HEADER`, optional `X-Remote-Display-Name`) zusammen mit dem gemeinsamen Geheimnis
+  (`AUTH_SECRET_HEADER` = `AUTH_SHARED_SECRET`). Ohne gültiges Geheimnis antwortet die App mit 401; ohne
+  `AUTH_SHARED_SECRET` startet sie im Produktivmodus nicht. Der App-Port darf nur vom Gateway erreichbar sein.
+- Nur freigeschaltete Benutzer haben Zugang; Rollen vergibt ein Admin/Superuser (RM-52). `INITIAL_ADMINS` legt die ersten Administratoren an.
+- Rechte folgen der Rollenmatrix OF-01 (`backend/app/auth/permissions.py`) und werden serverseitig geprüft.
+
+## Fremddienste
+
+Noch keine. Die ProductD-Tools-API und die DOCAN-Facade werden mit `TOOLS_API_URL` bzw. `DOCAN_API_URL` angebunden, sobald sie gebraucht werden.
+
+## Port
+
+`APP_PORT` (Platzhalter 8530; der endgültige Port wird beim Deploy vergeben).
