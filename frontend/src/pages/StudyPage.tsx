@@ -18,6 +18,7 @@ import {
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
 import DemandPanel from "./DemandPanel";
+import CoveragePanel from "./CoveragePanel";
 import MaterialsSection from "./MaterialsSection";
 
 const TEXT_FIELDS: RunTextField[] = ["run_id", "block_id", "plan_lot", "timepoint", "condition", "instrument", "device_type"];
@@ -146,9 +147,28 @@ export default function StudyPage() {
       t("study.saved"),
     );
 
-  const changeStatus = (to: string) => {
+  const changeStatus = (to: string, reasonRequired: boolean) => {
+    let reason = "";
+    if (reasonRequired) {
+      reason = (window.prompt(t("study.reasonPrompt")) ?? "").trim();
+      if (!reason) return;
+    }
     if (!window.confirm(t("study.confirmStatus"))) return;
-    act(() => send("POST", `/studies/${study.id}/status`, { to, confirm: true }));
+    act(() => send("POST", `/studies/${study.id}/status`, { to, confirm: true, reason }));
+  };
+
+  const reopen = () => {
+    const reason = (window.prompt(t("study.reasonPrompt")) ?? "").trim();
+    if (!reason || !window.confirm(t("study.confirmStatus"))) return;
+    act(() => send("POST", `/studies/${study.id}/reopen`, { confirm: true, reason }));
+  };
+
+  const transitionLabel = (to: string, reasonRequired: boolean) => {
+    if (to === "draft") return t("study.reopen");
+    if (to === "design_done") return t("study.closeDesign");
+    if (to === "running") return t("study.start");
+    if (to === "done") return reasonRequired ? t("study.finishEarly") : t("study.finish");
+    return tr(`status.${to}`);
   };
 
   const copy = () => {
@@ -190,6 +210,12 @@ export default function StudyPage() {
         {study.code} <small>{tr(`status.${study.status}`)} · {t("study.version")} {study.version}</small>
       </h1>
       {readOnly && <p className="muted">{t("study.readonly")}</p>}
+      {study.archived_at && (
+        <p className="muted">
+          {t("study.archivedInfo")} {new Date(study.archived_at).toLocaleDateString()}
+          {study.archive_visible_until && `, ${t("study.visibleUntil")} ${new Date(study.archive_visible_until).toLocaleDateString()}`}
+        </p>
+      )}
 
       <section className="card">
         <h2>{t("study.general")}</h2>
@@ -304,6 +330,7 @@ export default function StudyPage() {
         assayId={form.assay_id}
         materials={form.materials}
         deviceTypes={[...new Set(form.runs.map((r) => r.device_type).filter(Boolean))]}
+        planLots={[...new Set(form.runs.map((r) => r.plan_lot || "Lot 1"))]}
         readOnly={readOnly}
         onChange={(materials) => edit({ materials })}
       />
@@ -335,6 +362,7 @@ export default function StudyPage() {
       </section>
 
       <DemandPanel studyId={study.id} version={study.version} dirty={dirty} />
+      {study.status !== "draft" && <CoveragePanel readiness={study.readiness} materialStatus={study.material_status} />}
 
       <section className="card">
         <h2>{t("study.issues")}</h2>
@@ -357,11 +385,12 @@ export default function StudyPage() {
             <button disabled={!dirty} onClick={save}>{t("common.save")}</button>
           </>
         )}
-        {study.actions.status_transitions.map((to) => (
-          <button key={to} disabled={dirty} onClick={() => changeStatus(to)}>
-            {to === "draft" ? t("study.reopen") : to === "design_done" ? t("study.closeDesign") : tr(`status.${to}`)}
+        {study.actions.status_transitions.map(({ to, reason_required }) => (
+          <button key={to} disabled={dirty} onClick={() => changeStatus(to, reason_required)}>
+            {transitionLabel(to, reason_required)}
           </button>
         ))}
+        {study.actions.can_reopen && <button disabled={dirty} onClick={reopen}>{t("study.reopenArchived")}</button>}
         {study.actions.can_copy && <button onClick={copy}>{t("study.copy")}</button>}
         {study.actions.can_delete && <button className="danger" onClick={remove}>{t("common.delete")}</button>}
         <button onClick={() => setShowHistory(!showHistory)}>{t("study.statusHistory")}</button>

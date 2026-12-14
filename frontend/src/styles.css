@@ -44,4 +44,13 @@ tr.total td { font-weight: 600; border-top: 2px solid #b8c2cf; }
 button.danger { background: #b3261e; border-color: #b3261e; }
 .card.material { background: #f9fbfd; }
 .card.material button { margin-top: 0.5rem; }
+.kpis { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.kpi { background: #fff; border: 1px solid #d5dce6; border-radius: 6px; padding: 0.7rem 1.2rem; min-width: 9rem; }
+.kpi .value { font-size: 1.8rem; font-weight: 600; color: #12355b; }
+.kpi .label { font-size: 0.85rem; color: #5a6675; }
+.filters { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.filters .actions { align-self: end; }
+tr.overdue td { background: #fdf1f0; }
+.warn { color: #9a6700; }
+button a, a button { text-decoration: none; }
 input:disabled, select:disabled, textarea:disabled { background: #eef1f5; color: #4a5565; }

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     auth_shared_secret: str = Field(default="", repr=False)
 
     initial_admins: str = ""
+    order_form_template: Path | None = None
 
     @property
     def resolved_database_url(self) -> str:
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
             return self.database_url
         self.app_data_dir.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{(self.app_data_dir / 'studyflow.db').as_posix()}"
+
+    @property
+    def resolved_order_form_template(self) -> Path:
+        return self.order_form_template or self.app_data_dir / "templates" / "GEFO0802 Materialanforderung.xls"
 
     @property
     def initial_admin_list(self) -> list[str]:

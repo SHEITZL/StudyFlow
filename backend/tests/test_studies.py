@@ -147,7 +147,7 @@ def test_status_flow_needs_confirmation_and_complete_design(client, template, re
     assert client.post(url, json={"to": "design_done"}).status_code == 422  # ohne Bestätigung
     done = client.post(url, json={"to": "design_done", "confirm": True}).json()
     assert done["status"] == "design_done" and done["version"] == 2
-    assert client.post(url, json={"to": "running", "confirm": True}).status_code == 409
+    assert client.post(url, json={"to": "materials_available", "confirm": True}).status_code == 409  # Systemübergang
 
     history = client.get(f"/api/studies/{s['id']}/status-history").json()
     assert [(h["from"], h["to"], h["study_version"]) for h in history] == [("draft", "design_done", 2), (None, "draft", 1)]
@@ -180,7 +180,8 @@ def test_status_and_closed_edit_rights_follow_study_owner(client, template, refs
     url = f"/api/studies/{s['id']}/status"
     assert client.post(url, json={"to": "design_done", "confirm": True}, headers=stranger).status_code == 403
     assert client.get(f"/api/studies/{s['id']}", headers=stranger).json()["actions"]["status_transitions"] == []
-    assert client.get(f"/api/studies/{s['id']}", headers=user_headers).json()["actions"]["status_transitions"] == ["design_done"]
+    owner_view = client.get(f"/api/studies/{s['id']}", headers=user_headers).json()["actions"]
+    assert [t["to"] for t in owner_view["status_transitions"]] == ["design_done"]
     assert client.post(url, json={"to": "design_done", "confirm": True}, headers=user_headers).status_code == 200
 
     # Abgeschlossenes Design: nur Admin/Superuser (RM-12), auch nicht der Owner

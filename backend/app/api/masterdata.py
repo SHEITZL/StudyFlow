@@ -106,6 +106,7 @@ class ArticleIn(BaseModel):
     platform: str = ""
     is_placeholder: bool = False
     is_semi_finished: bool = False
+    dual_lot: bool = False
     consumption_unit: str = "Bestimmung"
     material_unit: str = ""
     package_unit: str = "Kit"
@@ -122,6 +123,7 @@ class ArticlePatch(BaseModel):
     platform: str | None = None
     is_placeholder: bool | None = None
     is_semi_finished: bool | None = None
+    dual_lot: bool | None = None
     consumption_unit: str | None = None
     material_unit: str | None = None
     package_unit: str | None = None
@@ -140,6 +142,7 @@ class ArticleOut(_Out):
     platform: str
     is_placeholder: bool
     is_semi_finished: bool
+    dual_lot: bool
     consumption_unit: str
     material_unit: str
     package_unit: str

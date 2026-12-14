@@ -99,6 +99,14 @@ export default function ArticlesPage() {
             />
             {t("articles.semiFinished")}
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={Boolean(draft.dual_lot)}
+              onChange={(e) => setDraft({ ...draft, dual_lot: e.target.checked })}
+            />
+            {t("articles.dualLot")}
+          </label>
           {formError && <p className="error">{formError}</p>}
           <div className="actions">
             <button type="submit">{t("common.save")}</button>

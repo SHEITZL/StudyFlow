@@ -46,6 +46,7 @@ export interface Article {
   platform: string;
   is_placeholder: boolean;
   is_semi_finished: boolean;
+  dual_lot: boolean;
   consumption_unit: string;
   material_unit: string;
   package_unit: string;
@@ -129,14 +130,26 @@ export interface StudySummary {
   id: number;
   code: string;
   template_name: string;
+  start_condition: "full" | "per_run";
   assay_code: string | null;
   group_code: string | null;
   owner: string;
   status: string;
   planned_start: string | null;
+  archived_at: string | null;
+  material_status: string;
+  start_ready: boolean;
   runs: number;
   determinations: number;
   version: number;
+}
+
+export interface Kpis {
+  studies: number;
+  ready_to_start: number;
+  running: number;
+  archived: number;
+  by_status: Record<string, number>;
 }
 
 export interface Material {
@@ -155,6 +168,139 @@ export interface Material {
   whole_unit_scope: string;
   whole_unit_type: string;
   whole_unit_count: number;
+  lot_binding: Record<string, string>;
+}
+
+export interface ReadinessLine {
+  article_no: string;
+  article_name: string;
+  device_type: string;
+  plan_lot: string;
+  required_units: number;
+  assigned_units: number;
+  unusable_units: number;
+  open_order_units: number;
+  missing_units: number;
+  material_unit: string;
+}
+
+export interface Readiness {
+  condition: "full" | "per_run";
+  evaluated: boolean;
+  ready: boolean;
+  has_requirements: boolean;
+  fully_covered: boolean;
+  blockers: string[];
+  lines: ReadinessLine[];
+  next_run: { run_id: string; covered: boolean; lines: ReadinessLine[] } | null;
+}
+
+export interface StockBatch {
+  id: number;
+  article_id: number;
+  article_no: string;
+  article_name: string;
+  lot_fr: string | null;
+  lot_ua: string | null;
+  label: string;
+  dual_lot: boolean;
+  expiry_date: string;
+  expired: boolean;
+  days_to_expiry: number;
+  bulk_manufacture_date: string | null;
+  dates_source: string;
+  material_unit: string;
+  package_unit: string;
+  units_per_package: number;
+  consumption_unit: string;
+  physical: number;
+  assigned: number;
+  free: number;
+  free_usable: number;
+  physical_packages: number;
+  free_packages: number;
+  physical_consumption: number;
+  assignments: { study_id: number; study_code: string; plan_lot: string; device_type: string; units: number }[];
+}
+
+export interface StockMovement {
+  id: number;
+  ts: string;
+  actor: string;
+  kind: string;
+  delta_physical: number;
+  delta_assigned: number;
+  study_code: string | null;
+  plan_lot: string;
+  device_type: string;
+  order_line_id: number | null;
+  reverses_id: number | null;
+  reversed: boolean;
+  reason: string;
+}
+
+export interface StockBatchDetail extends StockBatch {
+  locations: string[];
+  movements: StockMovement[];
+}
+
+export interface StockKpis {
+  batches: number;
+  expired: number;
+  expiring_30: number;
+  expiring_60: number;
+  expiring_90: number;
+  with_free_usable_stock: number;
+  assigned_batches: number;
+}
+
+export interface DeliveryListItem {
+  id: number;
+  delivery_no: string;
+  delivered_on: string;
+  reference: string;
+  received_by: string;
+  positions: number;
+  articles: string[];
+}
+
+export interface DeliveryDetail {
+  id: number;
+  delivery_no: string;
+  delivered_on: string;
+  reference: string;
+  comment: string;
+  received_by: string;
+  lines: {
+    id: number;
+    article_no: string;
+    article_name: string;
+    lot: string;
+    expiry_date: string;
+    bulk_manufacture_date: string | null;
+    quantity: number;
+    unit: string;
+    material_units: number;
+    location: string;
+    allocations: { study_code: string; plan_lot: string; device_type: string; units: number; reversed: boolean }[];
+  }[];
+}
+
+export interface Suggestions {
+  units: string[];
+  dual_lot: boolean;
+  lines: {
+    order_line_id: number;
+    order_no: string;
+    study_code: string;
+    device_type: string;
+    plan_lot: string;
+    unit: string;
+    ordered_quantity: number;
+    open_quantity: number;
+    needed_by: string | null;
+    bound_lot: string | null;
+  }[];
 }
 
 export interface DemandLot {
@@ -191,6 +337,121 @@ export interface MaterialProposal {
   sets: { code: string; items: { role: string; article_id: number; article_no: string; article_name: string }[] }[];
 }
 
+export interface ProposalStudy {
+  id: number;
+  code: string;
+  status: string;
+  owner: string;
+  planned_start: string | null;
+  orderable: boolean;
+  reason: string | null;
+  issues: { code: string; ref: string; field: string; blocking: boolean }[];
+}
+
+export interface ProposalLine {
+  study_id: number;
+  study_code: string;
+  article_id: number;
+  article_no: string;
+  article_name: string;
+  role: string;
+  device_type: string;
+  plan_lot: string;
+  quantity_unit: string;
+  demand_quantity: number;
+  covered_quantity: number;
+  calculated_quantity: number;
+  buffered_consumption: number;
+  dead_volume_added: number;
+  consumption_unit: string;
+  liters: number | null;
+  needed_by: string | null;
+  lead_time_days: number | null;
+  order_by: string | null;
+}
+
+export interface ArticleTotal {
+  article_no: string;
+  article_name: string;
+  quantity_unit: string;
+  quantity: number;
+  liters: number | null;
+  studies: string[];
+}
+
+export interface Proposal {
+  studies: ProposalStudy[];
+  lines: ProposalLine[];
+  articles: ArticleTotal[];
+}
+
+export interface OrderLine {
+  id: number;
+  study_id: number;
+  study_code: string;
+  article_no: string;
+  article_name: string;
+  device_type: string;
+  plan_lot: string;
+  quantity_unit: string;
+  demand_quantity: number;
+  covered_quantity: number;
+  calculated_quantity: number;
+  manual_quantity: number | null;
+  ordered_quantity: number;
+  delivered_quantity: number;
+  open_quantity: number;
+  closed: boolean;
+  closed_reason: string;
+  shortfall: number;
+  needed_by: string | null;
+  lead_time_days: number | null;
+  order_by: string | null;
+  overdue: boolean;
+  notes: string;
+}
+
+export interface Order {
+  id: number;
+  order_no: string;
+  external_ref: string;
+  kind: "initial" | "follow_up";
+  status: "draft" | "form_filled" | "form_sent";
+  comment: string;
+  created_by: string;
+  created_at: string;
+  sent_at: string | null;
+  sent_by: string;
+  studies: string[];
+  delivery_state: "not_sent" | "open" | "partial" | "complete";
+  lines: OrderLine[];
+  study_totals: { study_code: string; article_no: string; device_type: string; quantity_unit: string; calculated: number; ordered: number }[];
+  articles: ArticleTotal[];
+  notify_owners: string[];
+}
+
+export interface OrderListItem {
+  id: number;
+  order_no: string;
+  external_ref: string;
+  kind: "initial" | "follow_up";
+  status: string;
+  studies: string[];
+  lines: number;
+  created_by: string;
+  created_at: string;
+  sent_at: string | null;
+  overdue_lines: number;
+}
+
+export interface OrderKpis {
+  orders: number;
+  drafts: number;
+  open_orders: number;
+  open_positions: number;
+  overdue_positions: number;
+}
+
 export interface Study {
   id: number;
   code: string;
@@ -203,6 +464,11 @@ export interface Study {
   parameters: Record<string, string | number | boolean | null>;
   status: string;
   version: number;
+  archived_at: string | null;
+  archive_visible_until: string | null;
+  readiness: Readiness;
+  material_status: "none" | "ordered" | "partial" | "complete";
+  start_ready: boolean;
   runs: Run[];
   materials: Material[];
   totals: Totals;
@@ -212,7 +478,8 @@ export interface Study {
     can_edit: boolean;
     can_delete: boolean;
     can_copy: boolean;
-    status_transitions: string[];
+    can_reopen: boolean;
+    status_transitions: { to: string; reason_required: boolean }[];
     can_view_versions: boolean;
   };
 }

@@ -9,6 +9,8 @@ from app.models.masterdata import (
     ReagentRole,
     StudyGroup,
 )
+from app.models.order import Order, OrderKind, OrderLine, OrderStatus
+from app.models.stock import Batch, Delivery, DeliveryLine, MovementKind, StockMovement
 from app.models.study import (
     ParamEffect,
     ParamType,
@@ -30,13 +32,22 @@ __all__ = [
     "AssaySet",
     "AssaySetItem",
     "AuditLog",
+    "Batch",
     "ConsumptionRule",
     "DeterminationType",
+    "Delivery",
+    "DeliveryLine",
+    "MovementKind",
+    "Order",
+    "OrderKind",
+    "OrderLine",
+    "OrderStatus",
     "ParamEffect",
     "ParamType",
     "ReagentRole",
     "Role",
     "StartCondition",
+    "StockMovement",
     "Study",
     "StudyGroup",
     "StudyMaterial",

@@ -1,5 +1,6 @@
 """Bedarfsberechnung einer gespeicherten Studie: lädt Stammdaten und ruft die reine Rechenlogik auf."""
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -28,7 +29,10 @@ def _settings(study: Study) -> calc.Settings:
     )
 
 
-def compute(db: Session, study: Study) -> calc.DemandResult:
+def compute(
+    db: Session, study: Study, *, only_runs: set[str] | None = None, round_to: str | None = None
+) -> calc.DemandResult:
+    """`only_runs` und `round_to` erlauben die Bedarfsermittlung einzelner Runs (runweise Startbedingung)."""
     runs = [
         calc.RunInput(
             run_id=r.run_id,
@@ -41,6 +45,7 @@ def compute(db: Session, study: Study) -> calc.DemandResult:
             totals=run_totals(r),
         )
         for r in study.runs
+        if only_runs is None or r.run_id in only_runs
     ]
 
     articles = {a.id: a for a in db.scalars(select(Article).where(Article.id.in_({m.article_id for m in study.materials})))}
@@ -68,7 +73,10 @@ def compute(db: Session, study: Study) -> calc.DemandResult:
         ):
             rules[(r.device_type, no_by_id[r.article_id], r.determination_type)] = calc.Rule(r.amount_per_determination, r.unit)
 
-    result = calc.calculate(runs, materials, rules, _settings(study))
+    settings = _settings(study)
+    if round_to:
+        settings = replace(settings, round_to=round_to)
+    result = calc.calculate(runs, materials, rules, settings)
     if study.assay_id is None:
         result.issues.insert(0, calc.DemandIssue("general.assay_missing"))
     return result

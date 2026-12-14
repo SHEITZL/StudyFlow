@@ -96,6 +96,10 @@ class Study(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # Aus Bestellungen und Bestand abgeleitet (URS-034, 037)
+    material_status: Mapped[str] = mapped_column(String(20), default="none")
+    start_ready: Mapped[bool] = mapped_column(Boolean, default=False)
 
     template: Mapped[StudyTemplate] = relationship()
     runs: Mapped[list["StudyRun"]] = relationship(
@@ -159,6 +163,8 @@ class StudyMaterial(Base):
     whole_unit_scope: Mapped[str] = mapped_column(String(30), default="timepoint")
     whole_unit_type: Mapped[str] = mapped_column(String(20), default="Flasche")
     whole_unit_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Verbindlich vorgegebene konkrete Charge je Plan-Lot: {"Lot 1": "FR123"} (URS-013, 049)
+    lot_binding: Mapped[dict] = mapped_column(JSON, default=dict)
 
     study: Mapped[Study] = relationship(back_populates="materials")
 

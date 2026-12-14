@@ -3,7 +3,11 @@
 Studienplanung und Materialnachverfolgung. Anforderungen: `URS_StudyFlow.md` (liegt neben dem Repo, nicht darin).
 
 Stand: Anmeldung und Rollenmatrix, Änderungsprotokoll, Stammdaten, Studienvorlagen, Studiendesign mit Versionen und
-Status, Materialbedarfsberechnung. Bestellungen, Wareneingang, Geräteimport, Archiv und Dashboards folgen.
+Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, Studien-Dashboard, Bestellungen
+(Einzel- und Sammelbestellung, Nachbestellung, Export als GEFO0802-Formular und Positionsliste), Wareneingang
+(FR-/UA-Chargen, Verfalls- und Bulk-Datum, Zuordnung zu Bestellpositionen), Bestand (Buchungsjournal mit Stornos,
+Reservierung und Freigabe, Chargenbindung) und Materialdeckung (Startbedingung, Systemstatus "Material verfügbar").
+Lieferformular-Import/-Export, Geräteimport (Verbrauch) und die übrigen Dashboards folgen.
 
 ## Aufbau
 
@@ -34,6 +38,13 @@ cd backend && ..\venv\Scripts\python scripts\seed_from_tetris.py --source <pfad.
 SQLite; das Schema verwaltet Alembic (`backend/migrations`) und wird beim Start automatisch auf den neuesten Stand gebracht.
 Neue Migration nach Modelländerung: `cd backend && ..\venv\Scripts\python -c "from alembic import command; from app.migrate import alembic_config; from app.config import get_settings; command.revision(alembic_config(get_settings().resolved_database_url), message='...', autogenerate=True)"`
 (gegen eine auf dem aktuellen Stand migrierte Datenbank ausführen).
+
+## Bestellformular
+
+Das verbindliche Formular GEFO0802 ist ein Firmendokument und liegt nicht im Repo. Die `.xls`-Vorlage kommt nach
+`<APP_DATA_DIR>/templates/GEFO0802 Materialanforderung.xls` oder wird mit `ORDER_FORM_TEMPLATE` angegeben. Der Export
+befüllt das Blatt "Bestellanforderung" (13 Positionen je Formular, mehrere Formulare als ZIP) und prüft vorher, ob das
+Layout zur erwarteten Formularversion passt.
 
 ## Umgebungsvariablen
 

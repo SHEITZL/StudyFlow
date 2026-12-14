@@ -4,6 +4,12 @@ import { useI18n } from "./i18n";
 import ArticlesPage from "./pages/ArticlesPage";
 import AssaySetsPage from "./pages/AssaySetsPage";
 import AuditPage from "./pages/AuditPage";
+import { DeliveriesPage, DeliveryPage } from "./pages/DeliveriesPage";
+import DeliveryNewPage from "./pages/DeliveryNewPage";
+import StockPage from "./pages/StockPage";
+import OrderNewPage from "./pages/OrderNewPage";
+import OrderPage from "./pages/OrderPage";
+import OrdersPage from "./pages/OrdersPage";
 import StudiesPage from "./pages/StudiesPage";
 import StudyPage from "./pages/StudyPage";
 import TemplatesPage from "./pages/TemplatesPage";
@@ -22,6 +28,9 @@ function Shell() {
         <strong>StudyFlow</strong>
         <nav>
           <NavLink to="/" end className={link}>{t("nav.studies")}</NavLink>
+          <NavLink to="/orders" className={link}>{t("nav.orders")}</NavLink>
+          <NavLink to="/deliveries" className={link}>{t("nav.deliveries")}</NavLink>
+          <NavLink to="/stock" className={link}>{t("nav.stock")}</NavLink>
           <NavLink to="/templates" className={link}>{t("nav.templates")}</NavLink>
           <NavLink to="/articles" className={link}>{t("nav.articles")}</NavLink>
           <NavLink to="/assay-sets" className={link}>{t("nav.sets")}</NavLink>
@@ -36,6 +45,13 @@ function Shell() {
         <Routes>
           <Route path="/" element={<StudiesPage />} />
           <Route path="/studies/:id" element={<StudyPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/orders/new" element={<OrderNewPage />} />
+          <Route path="/orders/:id" element={<OrderPage />} />
+          <Route path="/deliveries" element={<DeliveriesPage />} />
+          <Route path="/deliveries/new" element={<DeliveryNewPage />} />
+          <Route path="/deliveries/:id" element={<DeliveryPage />} />
+          <Route path="/stock" element={<StockPage />} />
           <Route path="/templates" element={<TemplatesPage />} />
           <Route path="/articles" element={<ArticlesPage />} />
           <Route path="/assay-sets" element={<AssaySetsPage />} />

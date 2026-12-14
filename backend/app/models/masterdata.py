@@ -51,6 +51,8 @@ class Article(Base):
     platform: Mapped[str] = mapped_column(String(50), default="")
     is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False)
     is_semi_finished: Mapped[bool] = mapped_column(Boolean, default=False)
+    # FR-/UA-Lotkennzeichnung gilt für diese Materialstufe (URS-030)
+    dual_lot: Mapped[bool] = mapped_column(Boolean, default=False)
     # Verbrauchseinheit -> Materialeinheit -> Verpackungseinheit (URS-017)
     consumption_unit: Mapped[str] = mapped_column(String(30), default="Bestimmung")
     material_unit: Mapped[str] = mapped_column(String(30), default="")

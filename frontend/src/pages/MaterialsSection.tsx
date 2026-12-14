@@ -17,6 +17,7 @@ interface Props {
   assayId: number | null;
   materials: Material[];
   deviceTypes: string[];
+  planLots: string[];
   readOnly: boolean;
   onChange: (m: Material[]) => void;
 }
@@ -35,10 +36,11 @@ const blank = (article_id: number, role: string, device_type: string, extra: Par
   whole_unit_scope: "timepoint",
   whole_unit_type: "Flasche",
   whole_unit_count: 0,
+  lot_binding: {},
   ...extra,
 });
 
-export default function MaterialsSection({ studyId, assayId, materials, deviceTypes, readOnly, onChange }: Props) {
+export default function MaterialsSection({ studyId, assayId, materials, deviceTypes, planLots, readOnly, onChange }: Props) {
   const { t, tr } = useI18n();
   const articles = useFetch<Article[]>("/articles?limit=2000");
   const proposals = useFetch<MaterialProposal[]>(readOnly || !assayId ? null : `/studies/${studyId}/material-proposal`);
@@ -166,6 +168,21 @@ export default function MaterialsSection({ studyId, assayId, materials, deviceTy
               <input type="number" min={0} step={1} disabled={readOnly || m.whole_unit_mode === "none"} value={m.whole_unit_count}
                 onChange={(e) => set(i, { whole_unit_count: Number(e.target.value) })} />
             </label>
+            {planLots.map((lot) => (
+              <label key={lot}>
+                {t("material.lotBinding")}: {lot}
+                <input
+                  disabled={readOnly}
+                  value={m.lot_binding?.[lot] ?? ""}
+                  onChange={(e) => {
+                    const next = { ...(m.lot_binding ?? {}) };
+                    if (e.target.value) next[lot] = e.target.value;
+                    else delete next[lot];
+                    set(i, { lot_binding: next });
+                  }}
+                />
+              </label>
+            ))}
           </div>
           {!readOnly && <button onClick={() => onChange(materials.filter((_, j) => j !== i))}>{t("common.remove")}</button>}
         </div>
