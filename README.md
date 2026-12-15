@@ -7,7 +7,8 @@ Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, St
 (Einzel- und Sammelbestellung, Nachbestellung, Export als GEFO0802-Formular und Positionsliste), Wareneingang
 (FR-/UA-Chargen, Verfalls- und Bulk-Datum, Zuordnung zu Bestellpositionen), Bestand (Buchungsjournal mit Stornos,
 Reservierung und Freigabe, Chargenbindung) und Materialdeckung (Startbedingung, Systemstatus "Material verfügbar").
-Lieferformular-Import/-Export, Geräteimport (Verbrauch) und die übrigen Dashboards folgen.
+Lieferformular (Excel-Export mit Formular-/Positionsnummern, Import mit Dublettenschutz, Prüf- und Zuordnungsdialog)
+sind ebenfalls umgesetzt. Geräteimport (Verbrauch) und die übrigen Dashboards folgen.
 
 ## Aufbau
 

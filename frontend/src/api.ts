@@ -303,6 +303,64 @@ export interface Suggestions {
   }[];
 }
 
+export interface ImportSummary {
+  id: number;
+  filename: string;
+  form_no: string | null;
+  uploaded_by: string;
+  uploaded_at: string;
+  rows: number;
+  open_rows: number;
+  booked_rows: number;
+  ignored_rows: number;
+}
+
+export interface ImportIssue {
+  field: string;
+  code: string;
+}
+
+export interface ImportCandidate {
+  order_line_id: number;
+  order_no: string;
+  study_code: string;
+  plan_lot: string;
+  device_type: string;
+  needed_by: string | null;
+  bound_lot: string | null;
+  open_quantity: number | null;
+  proposed: number | null;
+  allocated: number | null;
+}
+
+export type ImportData = Record<
+  "article_no" | "lot_fr" | "lot_ua" | "quantity" | "unit" | "delivered_on" | "expiry_date" | "bulk_manufacture_date" | "location" | "reference",
+  string
+>;
+
+export interface ImportRow {
+  id: number;
+  row_no: number;
+  status: "open" | "booked" | "ignored";
+  source: Record<string, string>;
+  data: ImportData;
+  position: { form_no: string; pos_no: number; order_no: string; study_code: string; plan_lot: string; device_type: string; unit: string } | null;
+  article: { id: number; article_no: string; name: string; dual_lot: boolean; units: string[] } | null;
+  issues: ImportIssue[];
+  ready: boolean;
+  needs_confirmation: boolean;
+  confirmed: boolean;
+  confirmed_by: string;
+  candidates: ImportCandidate[];
+  surplus: number | null;
+  delivery_no: string | null;
+}
+
+export interface ImportDetail extends ImportSummary {
+  items: ImportRow[];
+  deliveries?: { id: number; delivery_no: string }[];
+}
+
 export interface DemandLot {
   plan_lot: string;
   base_consumption: number;
@@ -441,6 +499,7 @@ export interface OrderListItem {
   created_by: string;
   created_at: string;
   sent_at: string | null;
+  open_lines: number;
   overdue_lines: number;
 }
 

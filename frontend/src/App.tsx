@@ -6,6 +6,7 @@ import AssaySetsPage from "./pages/AssaySetsPage";
 import AuditPage from "./pages/AuditPage";
 import { DeliveriesPage, DeliveryPage } from "./pages/DeliveriesPage";
 import DeliveryNewPage from "./pages/DeliveryNewPage";
+import { DeliveryImportPage } from "./pages/DeliveryImportPage";
 import StockPage from "./pages/StockPage";
 import OrderNewPage from "./pages/OrderNewPage";
 import OrderPage from "./pages/OrderPage";
@@ -50,6 +51,7 @@ function Shell() {
           <Route path="/orders/:id" element={<OrderPage />} />
           <Route path="/deliveries" element={<DeliveriesPage />} />
           <Route path="/deliveries/new" element={<DeliveryNewPage />} />
+          <Route path="/deliveries/imports/:id" element={<DeliveryImportPage />} />
           <Route path="/deliveries/:id" element={<DeliveryPage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/templates" element={<TemplatesPage />} />

@@ -3,6 +3,7 @@ import { type DeliveryDetail, type DeliveryListItem } from "../api";
 import { useCan } from "../auth";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
+import { ImportPanel } from "./DeliveryImportPage";
 
 export function DeliveriesPage() {
   const { t } = useI18n();
@@ -13,6 +14,8 @@ export function DeliveriesPage() {
     <>
       <h1>{t("delivery.title")}</h1>
       {canBook && <p><button onClick={() => nav("/deliveries/new")}>{t("delivery.new")}</button></p>}
+      <ImportPanel />
+      <h2>{t("import.deliveriesTitle")}</h2>
       {error && <p className="error">{error}</p>}
       {data && (
         <table>

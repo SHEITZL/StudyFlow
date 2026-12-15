@@ -231,6 +231,64 @@ def release_study(db: Session, study: Study, actor: str, reason: str) -> list[St
     return out
 
 
+# --- Wareneingang buchen ------------------------------------------------------------------
+
+
+# Rundungstoleranz bei der Umrechnung zwischen Lieferungs- und Materialeinheit
+EPS = Decimal("0.000000001")
+
+
+def new_delivery(db: Session, actor: str, delivered_on: date, reference: str = "", comment: str = "") -> Delivery:
+    delivery = Delivery(delivered_on=delivered_on, reference=reference, comment=comment, received_by=actor)
+    db.add(delivery)
+    db.flush()
+    delivery.delivery_no = f"WE-{utcnow().year}-{delivery.id:05d}"
+    return delivery
+
+
+def book_line(
+    db: Session, actor: str, delivery: Delivery, article: Article, *, lot_fr: str | None, lot_ua: str | None,
+    expiry: date | None, bulk: date | None, quantity: Decimal, unit: str, material_units: Decimal, location: str,
+    allocations: list[tuple[int, Decimal]],
+) -> tuple[DeliveryLine, set[int], int]:
+    """Bucht eine Lieferposition samt Zuordnung zu Bestellpositionen (Materialeinheiten); StockError bei Verstoß."""
+    batch = resolve_batch(db, article, lot_fr, lot_ua, expiry, bulk, actor)
+    dl = DeliveryLine(
+        delivery_id=delivery.id, batch_id=batch.id, quantity=quantity, unit=unit, material_units=material_units, location=location
+    )
+    delivery.lines.append(dl)
+    db.flush()
+    receive(db, actor, delivery, dl)
+
+    allocated = ZERO
+    touched: set[int] = set()
+    for order_line_id, units_ in allocations:
+        oline = db.get(OrderLine, order_line_id)
+        order = db.get(Order, oline.order_id) if oline else None
+        if oline is None or order is None or oline.article_id != article.id:
+            raise StockError("order_line_mismatch", order_line_id=order_line_id)
+        if order.status != OrderStatus.FORM_SENT.value or oline.closed_at is not None:
+            raise StockError("order_not_open", order_line_id=oline.id)
+        study = db.get(Study, oline.study_id)
+        if study is None or study.deleted_at is not None or study.status == StudyStatus.DONE.value:
+            raise StockError("study_closed", order_line_id=oline.id)
+        open_ = open_units(oline, article, delivered_units(db, [oline.id]).get(oline.id, ZERO))
+        if units_ > open_ + EPS:
+            raise StockError("allocation_exceeds_open", order_line_id=oline.id, open_units=str(open_))
+        units_ = min(units_, open_)
+        allocated += units_
+        if allocated > material_units + EPS:
+            raise StockError("allocation_exceeds_delivery", article_no=article.article_no)
+        units_ -= max(ZERO, allocated - material_units)
+        allocated = min(allocated, material_units)
+        assign(
+            db, actor, batch, study, oline.plan_lot, oline.device_type, units_, order_line=oline,
+            reason=f"Wareneingang {delivery.delivery_no}",
+        )
+        touched.add(study.id)
+    return dl, touched, len(allocations)
+
+
 # --- Bestellungen: Liefermenge ------------------------------------------------------------
 
 

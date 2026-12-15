@@ -43,6 +43,37 @@ def line_progress(db: Session, lines: list[OrderLine]) -> dict[int, dict]:
     return out
 
 
+def open_order_lines(db: Session, article: Article) -> list[dict]:
+    """Offene Bestellpositionen eines Artikels nach Bedarfstermin sortiert; Grundlage der Zuordnungsvorschläge (URS-027)."""
+    lines = list(
+        db.execute(
+            select(OrderLine).join(Order).where(
+                OrderLine.article_id == article.id, Order.status == OrderStatus.FORM_SENT.value, OrderLine.closed_at.is_(None)
+            )
+        ).scalars()
+    )
+    if not lines:
+        return []
+    progress = line_progress(db, lines)
+    studies = {s.id: s for s in db.scalars(select(Study).where(Study.id.in_({ln.study_id for ln in lines})))}
+    orders = {o.id: o for o in db.scalars(select(Order).where(Order.id.in_({ln.order_id for ln in lines})))}
+    au = stock.article_units(article)
+    out = []
+    for ln in lines:
+        study = studies[ln.study_id]
+        if progress[ln.id]["open"] <= 0 or study.status == StudyStatus.DONE.value or study.deleted_at is not None:
+            continue
+        bound = next((m.lot_binding.get(ln.plan_lot) for m in study.materials if m.article_id == ln.article_id and m.device_type == ln.device_type), None)
+        out.append(
+            {
+                "line": ln, "order_no": orders[ln.order_id].order_no, "study": study, "bound_lot": bound,
+                "open_quantity": progress[ln.id]["open"], "open_units": units.to_material_units(progress[ln.id]["open"], ln.quantity_unit, au),
+            }
+        )
+    out.sort(key=lambda x: (x["line"].needed_by is None, x["line"].needed_by, x["order_no"]))
+    return out
+
+
 def study_state(study: Study, result) -> tuple[bool, str | None]:
     if study.status not in ORDERABLE:
         return False, "status"

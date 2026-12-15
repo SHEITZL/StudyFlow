@@ -1,4 +1,5 @@
 from app.models.audit import AuditLog
+from app.models.delivery_import import DeliveryForm, DeliveryFormPosition, DeliveryImport, DeliveryImportRow
 from app.models.masterdata import (
     Article,
     Assay,
@@ -36,6 +37,10 @@ __all__ = [
     "ConsumptionRule",
     "DeterminationType",
     "Delivery",
+    "DeliveryForm",
+    "DeliveryFormPosition",
+    "DeliveryImport",
+    "DeliveryImportRow",
     "DeliveryLine",
     "MovementKind",
     "Order",

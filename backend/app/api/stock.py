@@ -10,10 +10,9 @@ from sqlalchemy.orm import Session
 from app.api.studies import load_study
 from app.auth.deps import actor_of, current_user, require
 from app.auth.permissions import Decision, decide
-from app.db import get_db, utcnow
+from app.db import get_db
 from app.domain import units
 from app.models.masterdata import Article
-from app.models.order import Order, OrderLine, OrderStatus
 from app.models.stock import Batch, Delivery, DeliveryLine, MovementKind, StockMovement
 from app.models.study import Study, StudyStatus
 from app.models.user import User
@@ -202,41 +201,22 @@ def suggestions(article_id: int, db: Session = Depends(get_db), user: User = Dep
     article = db.get(Article, article_id)
     if article is None:
         raise HTTPException(404, "Artikel nicht gefunden")
-    lines = list(
-        db.execute(
-            select(OrderLine).join(Order).where(
-                OrderLine.article_id == article_id, Order.status == OrderStatus.FORM_SENT.value, OrderLine.closed_at.is_(None)
-            )
-        ).scalars()
-    )
-    progress = ordering.line_progress(db, lines)
-    studies = {s.id: s for s in db.scalars(select(Study).where(Study.id.in_({ln.study_id for ln in lines})))} if lines else {}
-    orders = {o.id: o for o in db.scalars(select(Order).where(Order.id.in_({ln.order_id for ln in lines})))} if lines else {}
-    out = []
-    for ln in lines:
-        study = studies[ln.study_id]
-        if progress[ln.id]["open"] <= 0 or study.status == StudyStatus.DONE.value or study.deleted_at is not None:
-            continue
-        bound = next((m.lot_binding.get(ln.plan_lot) for m in study.materials if m.article_id == ln.article_id and m.device_type == ln.device_type), None)
-        out.append(
-            {
-                "order_line_id": ln.id, "order_no": orders[ln.order_id].order_no, "study_code": study.code,
-                "device_type": ln.device_type, "plan_lot": ln.plan_lot, "unit": ln.quantity_unit,
-                "ordered_quantity": _f(ln.ordered_quantity), "open_quantity": _f(progress[ln.id]["open"]),
-                "needed_by": ln.needed_by, "bound_lot": bound,
-            }
-        )
-    out.sort(key=lambda x: (x["needed_by"] is None, x["needed_by"], x["order_no"]))
+    out = [
+        {
+            "order_line_id": c["line"].id, "order_no": c["order_no"], "study_code": c["study"].code,
+            "device_type": c["line"].device_type, "plan_lot": c["line"].plan_lot, "unit": c["line"].quantity_unit,
+            "ordered_quantity": _f(c["line"].ordered_quantity), "open_quantity": _f(c["open_quantity"]),
+            "needed_by": c["line"].needed_by, "bound_lot": c["bound_lot"],
+        }
+        for c in ordering.open_order_lines(db, article)
+    ]
     return {"units": units.known_units(stock.article_units(article)), "dual_lot": article.dual_lot, "lines": out}
 
 
 @deliveries.post("", status_code=201)
 def book_delivery(body: DeliveryIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     _check("RM-33", user)
-    delivery = Delivery(delivered_on=body.delivered_on, reference=body.reference, comment=body.comment, received_by=user.username)
-    db.add(delivery)
-    db.flush()
-    delivery.delivery_no = f"WE-{utcnow().year}-{delivery.id:05d}"
+    delivery = stock.new_delivery(db, user.username, body.delivered_on, body.reference, body.comment)
 
     touched_studies: set[int] = set()
     allocation_lines = 0
@@ -248,41 +228,16 @@ def book_delivery(body: DeliveryIn, db: Session = Depends(get_db), user: User = 
             au = stock.article_units(article)
             try:
                 material_units = units.to_material_units(ln.quantity, ln.unit, au)
+                allocations = [(a.order_line_id, units.to_material_units(a.quantity, ln.unit, au)) for a in ln.allocations]
             except ValueError:
                 raise HTTPException(422, {"code": "unit_mismatch", "unit": ln.unit, "allowed": units.known_units(au)}) from None
-            batch = stock.resolve_batch(db, article, ln.lot_fr, ln.lot_ua, ln.expiry_date, ln.bulk_manufacture_date, user.username)
-            dl = DeliveryLine(
-                delivery_id=delivery.id, batch_id=batch.id, quantity=ln.quantity, unit=ln.unit,
-                material_units=material_units, location=ln.location,
+            _, touched, n_alloc = stock.book_line(
+                db, user.username, delivery, article, lot_fr=ln.lot_fr, lot_ua=ln.lot_ua, expiry=ln.expiry_date,
+                bulk=ln.bulk_manufacture_date, quantity=ln.quantity, unit=ln.unit, material_units=material_units,
+                location=ln.location, allocations=allocations,
             )
-            delivery.lines.append(dl)
-            db.flush()
-            stock.receive(db, user.username, delivery, dl)
-
-            allocated = Decimal(0)
-            for alloc in ln.allocations:
-                oline = db.get(OrderLine, alloc.order_line_id)
-                order = db.get(Order, oline.order_id) if oline else None
-                if oline is None or order is None or oline.article_id != article.id:
-                    raise HTTPException(422, {"code": "order_line_mismatch", "order_line_id": alloc.order_line_id})
-                if order.status != OrderStatus.FORM_SENT.value or oline.closed_at is not None:
-                    raise HTTPException(422, {"code": "order_not_open", "order_line_id": oline.id})
-                study = db.get(Study, oline.study_id)
-                if study is None or study.deleted_at is not None or study.status == StudyStatus.DONE.value:
-                    raise HTTPException(422, {"code": "study_closed", "order_line_id": oline.id})
-                units_ = units.to_material_units(alloc.quantity, ln.unit, au)
-                open_units = stock.open_units(oline, article, stock.delivered_units(db, [oline.id]).get(oline.id, Decimal(0)))
-                if units_ > open_units:
-                    raise HTTPException(422, {"code": "allocation_exceeds_open", "order_line_id": oline.id, "open_units": str(open_units)})
-                allocated += units_
-                if allocated > material_units:
-                    raise HTTPException(422, {"code": "allocation_exceeds_delivery", "article_no": article.article_no})
-                stock.assign(
-                    db, user.username, batch, study, oline.plan_lot, oline.device_type, units_, order_line=oline,
-                    reason=f"Wareneingang {delivery.delivery_no}",
-                )
-                touched_studies.add(study.id)
-                allocation_lines += 1
+            touched_studies |= touched
+            allocation_lines += n_alloc
     except StockError as exc:
         db.rollback()
         raise _fail(exc) from exc
