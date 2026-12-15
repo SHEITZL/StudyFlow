@@ -8,7 +8,8 @@ Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, St
 (FR-/UA-Chargen, Verfalls- und Bulk-Datum, Zuordnung zu Bestellpositionen), Bestand (Buchungsjournal mit Stornos,
 Reservierung und Freigabe, Chargenbindung) und Materialdeckung (Startbedingung, Systemstatus "Material verfügbar").
 Lieferformular (Excel-Export mit Formular-/Positionsnummern, Import mit Dublettenschutz, Prüf- und Zuordnungsdialog)
-sind ebenfalls umgesetzt. Geräteimport (Verbrauch) und die übrigen Dashboards folgen.
+sind ebenfalls umgesetzt. Geräteimport (UniCAP-Ergebnisdatei, Verbrauchsbuchung je Einzelbestimmung mit Zuordnung zu
+Studie, Run und Charge, Dublettenschutz, Korrektur durch Gegenbuchung) ist umgesetzt. Die übrigen Dashboards folgen.
 
 ## Aufbau
 

@@ -12,7 +12,7 @@ class MovementKind(StrEnum):
     RECEIPT = "receipt"  # Wareneingang: physischer Bestand +
     ASSIGN = "assign"  # Zuordnung/Reservierung zu einer Studie
     RELEASE = "release"  # Freigabe einer Zuordnung
-    CONSUME = "consume"  # Verbrauch (Geräteimport, folgt)
+    CONSUME = "consume"  # Verbrauch aus dem Geräteimport
     REVERSAL = "reversal"  # Gegenbuchung zu einer früheren Buchung
 
 
@@ -94,6 +94,8 @@ class StockMovement(Base):
     order_line_id: Mapped[int | None] = mapped_column(ForeignKey("order_lines.id"), nullable=True, index=True)
     delivery_line_id: Mapped[int | None] = mapped_column(ForeignKey("delivery_lines.id"), nullable=True)
     reverses_id: Mapped[int | None] = mapped_column(ForeignKey("stock_movements.id"), nullable=True)
+    # Verbrauchsbuchung aus einer importierten Ergebniszeile (URS-054)
+    result_row_id: Mapped[int | None] = mapped_column(ForeignKey("result_rows.id"), nullable=True, index=True)
     reason: Mapped[str] = mapped_column(Text, default="")
 
     batch: Mapped[Batch] = relationship()

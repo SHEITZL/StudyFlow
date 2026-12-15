@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from app import models  # noqa: F401  (registriert alle Tabellen)
-from app.api import delivery_import, masterdata, orders, stock as stock_api, studies, templates, users
+from app.api import delivery_import, masterdata, orders, result_import, stock as stock_api, studies, templates, users
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
 from app.migrate import upgrade
@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(stock_api.deliveries)
     app.include_router(stock_api.stock_router)
     app.include_router(delivery_import.router)
+    app.include_router(result_import.router)
 
     @app.get("/api/health")
     def health():

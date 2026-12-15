@@ -178,6 +178,7 @@ export interface ReadinessLine {
   plan_lot: string;
   required_units: number;
   assigned_units: number;
+  consumed_units: number;
   unusable_units: number;
   open_order_units: number;
   missing_units: number;
@@ -359,6 +360,75 @@ export interface ImportRow {
 export interface ImportDetail extends ImportSummary {
   items: ImportRow[];
   deliveries?: { id: number; delivery_no: string }[];
+}
+
+export interface ResultImportSummary {
+  id: number;
+  filename: string;
+  study_code: string;
+  uploaded_by: string;
+  uploaded_at: string;
+  rows: number;
+  open_rows: number;
+  booked_rows: number;
+  ignored_rows: number;
+}
+
+export interface StudyOption {
+  id: number;
+  code: string;
+  status: string;
+  assay: string | null;
+  runs: { run_id: string; plan_lot: string; device_type: string; instrument: string }[];
+}
+
+export interface ResultRow {
+  id: number;
+  seq: number;
+  status: "open" | "booked" | "ignored";
+  study_id: number | null;
+  run_id: string;
+  source: Record<string, string>;
+  flags: string[];
+  determination: string | null;
+  issues: { code: string; [key: string]: unknown }[];
+  ready: boolean;
+  consumption: { article_no: string; article_name: string; lot: string; units: number; amount: number; consumption_unit: string }[];
+  booked_by: string;
+  booked_at: string | null;
+}
+
+export interface ResultImportDetail {
+  id: number;
+  filename: string;
+  file_format: string;
+  uploaded_by: string;
+  uploaded_at: string;
+  study_id: number;
+  study_code: string;
+  meta: Record<string, string>;
+  counts: { rows: number; open: number; booked: number; ignored: number; ready: number; by_type: Record<string, number> };
+  overrides: Record<string, Record<string, string>>;
+  unresolved: {
+    test: { code: string; count: number }[];
+    type: { code: string; count: number }[];
+    lot: { article_id: number; article_no: string; lot: string; count: number; options: { batch_id: number; label: string }[] }[];
+  };
+  stock: {
+    article_no: string; lot: string; study_code: string; plan_lot: string; device_type: string;
+    needed: number; assigned: number; auto_assign: number; ok: boolean;
+  }[];
+  studies: StudyOption[];
+  rows: ResultRow[];
+  movements?: number;
+}
+
+export interface ResultMapping {
+  id: number;
+  kind: string;
+  code: string;
+  value: string;
+  created_by: string;
 }
 
 export interface DemandLot {

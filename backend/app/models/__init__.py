@@ -11,6 +11,7 @@ from app.models.masterdata import (
     StudyGroup,
 )
 from app.models.order import Order, OrderKind, OrderLine, OrderStatus
+from app.models.result_import import ResultImport, ResultMapping, ResultRow
 from app.models.stock import Batch, Delivery, DeliveryLine, MovementKind, StockMovement
 from app.models.study import (
     ParamEffect,
@@ -50,6 +51,9 @@ __all__ = [
     "ParamEffect",
     "ParamType",
     "ReagentRole",
+    "ResultImport",
+    "ResultMapping",
+    "ResultRow",
     "Role",
     "StartCondition",
     "StockMovement",

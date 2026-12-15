@@ -117,7 +117,7 @@ def build_proposal(db: Session, studies: list[Study]) -> dict:
                 demand_q = lot.quantity
                 c = covered.get((study.id, art.id, line.device_type, lot.plan_lot), stock.Cover())
                 # Zugeordneter Bestand und offene Bestellmengen decken den Bedarf (URS-050)
-                cov = units.from_material_units(c.assigned + c.open_orders, line.quantity_unit, au)
+                cov = units.from_material_units(c.assigned + c.consumed + c.open_orders, line.quantity_unit, au)
                 needed_by = study.planned_start
                 total_consumption = lot.buffered_consumption + lot.dead_volume_added
                 lit = ordering.liters(total_consumption, consumption_unit)

@@ -7,6 +7,7 @@ import AuditPage from "./pages/AuditPage";
 import { DeliveriesPage, DeliveryPage } from "./pages/DeliveriesPage";
 import DeliveryNewPage from "./pages/DeliveryNewPage";
 import { DeliveryImportPage } from "./pages/DeliveryImportPage";
+import { ResultImportPage, ResultImportsPage } from "./pages/ResultImportPages";
 import StockPage from "./pages/StockPage";
 import OrderNewPage from "./pages/OrderNewPage";
 import OrderPage from "./pages/OrderPage";
@@ -32,6 +33,7 @@ function Shell() {
           <NavLink to="/orders" className={link}>{t("nav.orders")}</NavLink>
           <NavLink to="/deliveries" className={link}>{t("nav.deliveries")}</NavLink>
           <NavLink to="/stock" className={link}>{t("nav.stock")}</NavLink>
+          <NavLink to="/results" className={link}>{t("nav.results")}</NavLink>
           <NavLink to="/templates" className={link}>{t("nav.templates")}</NavLink>
           <NavLink to="/articles" className={link}>{t("nav.articles")}</NavLink>
           <NavLink to="/assay-sets" className={link}>{t("nav.sets")}</NavLink>
@@ -52,6 +54,8 @@ function Shell() {
           <Route path="/deliveries" element={<DeliveriesPage />} />
           <Route path="/deliveries/new" element={<DeliveryNewPage />} />
           <Route path="/deliveries/imports/:id" element={<DeliveryImportPage />} />
+          <Route path="/results" element={<ResultImportsPage />} />
+          <Route path="/results/:id" element={<ResultImportPage />} />
           <Route path="/deliveries/:id" element={<DeliveryPage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/templates" element={<TemplatesPage />} />

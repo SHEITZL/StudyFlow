@@ -15,6 +15,7 @@ function Lines({ lines }: { lines: ReadinessLine[] }) {
             <th>{t("orders.lot")}</th>
             <th className="num">{t("cover.required")}</th>
             <th className="num">{t("cover.assigned")}</th>
+            <th className="num">{t("cover.consumed")}</th>
             <th className="num">{t("cover.open")}</th>
             <th className="num">{t("cover.unusable")}</th>
             <th className="num">{t("cover.missing")}</th>
@@ -28,6 +29,7 @@ function Lines({ lines }: { lines: ReadinessLine[] }) {
               <td>{l.plan_lot}</td>
               <td className="num">{fmt(l.required_units)}</td>
               <td className="num">{fmt(l.assigned_units)}</td>
+              <td className="num">{fmt(l.consumed_units)}</td>
               <td className="num">{fmt(l.open_order_units)}</td>
               <td className="num">{l.unusable_units > 0 ? <span className="error">{fmt(l.unusable_units)}</span> : "0"}</td>
               <td className="num"><strong className={l.missing_units > 0 ? "error" : undefined}>{fmt(l.missing_units)}</strong></td>

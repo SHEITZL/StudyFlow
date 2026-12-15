@@ -9,14 +9,16 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.domain import units
 from app.domain.units import ArticleUnits
+from app.models.delivery_import import RowStatus
 from app.models.masterdata import Article
 from app.models.order import Order, OrderLine, OrderStatus
+from app.models.result_import import ResultRow
 from app.models.stock import Batch, Delivery, DeliveryLine, MovementKind, StockMovement
 from app.models.study import Study, StudyStatus, StudyStatusEvent
 from app.services import audit, demand as demand_service
@@ -190,17 +192,22 @@ def release(
 
 def reverse(db: Session, actor: str, original: StockMovement, reason: str) -> StockMovement:
     """Gegenbuchung; der Bestand darf dadurch weder negativ noch unterzugeordnet werden (URS-033, 055)."""
-    if original.kind not in (MovementKind.RECEIPT.value, MovementKind.ASSIGN.value, MovementKind.RELEASE.value):
+    reversible = (MovementKind.RECEIPT.value, MovementKind.ASSIGN.value, MovementKind.RELEASE.value, MovementKind.CONSUME.value)
+    if original.kind not in reversible:
         raise StockError("not_reversible")
     if db.scalar(select(StockMovement.id).where(StockMovement.reverses_id == original.id)):
         raise StockError("already_reversed")
+    if original.kind == MovementKind.CONSUME.value:
+        study = db.get(Study, original.study_id)
+        if study is None or study.status == StudyStatus.DONE.value:
+            raise StockError("study_closed")  # sonst bliebe die zurückgebuchte Menge dauerhaft reserviert
     rev = StockMovement(
         actor=actor, kind=MovementKind.REVERSAL.value, batch_id=original.batch_id,
         delta_physical=-original.delta_physical, delta_assigned=-original.delta_assigned, study_id=original.study_id,
         plan_lot=original.plan_lot, device_type=original.device_type,
         # Lieferbezug bleibt erhalten, damit die gelieferte Menge der Bestellposition mitkorrigiert wird
         order_line_id=original.order_line_id if original.kind == MovementKind.ASSIGN.value else None,
-        delivery_line_id=original.delivery_line_id, reverses_id=original.id, reason=reason,
+        delivery_line_id=original.delivery_line_id, result_row_id=original.result_row_id, reverses_id=original.id, reason=reason,
     )
     bal = balances(db, [original.batch_id])[original.batch_id]
     physical = bal["physical"] + rev.delta_physical
@@ -229,6 +236,41 @@ def release_study(db: Session, study: Study, actor: str, reason: str) -> list[St
                 )
             )
     return out
+
+
+# --- Verbrauch --------------------------------------------------------------------------------
+
+
+def consume(
+    db: Session, actor: str, batch: Batch, study: Study, plan_lot: str, device: str, units_: Decimal,
+    *, result_row_id: int, reason: str = "", verified: bool = False,
+) -> StockMovement:
+    """Bucht Istverbrauch aus zugeordnetem Bestand: physisch und zugeordnet sinken gemeinsam (URS-036, 054).
+
+    `verified`: der Aufrufer hat die zugeordnete Menge insgesamt bereits geprüft (Massenbuchung).
+    """
+    if units_ <= 0:
+        raise StockError("quantity_invalid")
+    if not verified:
+        assigned = assignment_map(db, batch_ids=[batch.id], study_ids=[study.id]).get((batch.id, study.id, plan_lot, device), ZERO)
+        if units_ > assigned + EPS:
+            raise StockError("insufficient_assigned", assigned=str(assigned))
+        units_ = min(units_, assigned)
+    return _add(
+        db, actor=actor, kind=MovementKind.CONSUME.value, batch_id=batch.id, delta_physical=-units_, delta_assigned=-units_,
+        study_id=study.id, plan_lot=plan_lot, device_type=device, result_row_id=result_row_id, reason=reason,
+    )
+
+
+def consumption_map(db: Session, *, study_ids=None, batch_ids=None) -> dict[tuple, Decimal]:
+    """Netto verbrauchte Menge je Charge, Studie, Plan-Lot und Gerätetyp (Verbrauch abzüglich Gegenbuchungen)."""
+    moves = movements(db, study_ids=study_ids, batch_ids=batch_ids)
+    consume_ids = {m.id for m in moves if m.kind == MovementKind.CONSUME.value}
+    out: dict[tuple, Decimal] = defaultdict(Decimal)
+    for m in moves:
+        if m.kind == MovementKind.CONSUME.value or (m.kind == MovementKind.REVERSAL.value and m.reverses_id in consume_ids):
+            out[(m.batch_id, m.study_id, m.plan_lot, m.device_type)] -= m.delta_physical
+    return {k: v for k, v in out.items() if v != 0}
 
 
 # --- Wareneingang buchen ------------------------------------------------------------------
@@ -318,6 +360,7 @@ class Cover:
     assigned: Decimal = ZERO
     unusable: Decimal = ZERO
     open_orders: Decimal = ZERO
+    consumed: Decimal = ZERO  # bereits verbraucht und damit nicht mehr zu beschaffen
 
 
 def coverage(db: Session, studies: list[Study], today: date | None = None) -> dict[tuple, Cover]:
@@ -328,7 +371,8 @@ def coverage(db: Session, studies: list[Study], today: date | None = None) -> di
     if not ids:
         return out
     amap = assignment_map(db, study_ids=ids)
-    batches = {b.id: b for b in db.scalars(select(Batch).where(Batch.id.in_({k[0] for k in amap})))} if amap else {}
+    cmap = consumption_map(db, study_ids=ids)
+    batches = {b.id: b for b in db.scalars(select(Batch).where(Batch.id.in_({k[0] for k in amap} | {k[0] for k in cmap})))} if amap or cmap else {}
     for (batch_id, study_id, plan_lot, device), qty in amap.items():
         batch = batches[batch_id]
         cover = out[(study_id, batch.article_id, device, plan_lot)]
@@ -336,6 +380,8 @@ def coverage(db: Session, studies: list[Study], today: date | None = None) -> di
             cover.assigned += qty
         else:
             cover.unusable += qty
+    for (batch_id, study_id, plan_lot, device), qty in cmap.items():
+        out[(study_id, batches[batch_id].article_id, device, plan_lot)].consumed += qty
 
     lines = list(
         db.execute(select(OrderLine).join(Order).where(OrderLine.study_id.in_(ids), Order.status.in_(PENDING_ORDERS))).scalars()
@@ -371,9 +417,10 @@ def _requirement_lines(db: Session, study: Study, result, cover: dict[tuple, Cov
                     "plan_lot": lot.plan_lot,
                     "required_units": required,
                     "assigned_units": c.assigned,
+                    "consumed_units": c.consumed,
                     "unusable_units": c.unusable,
                     "open_order_units": c.open_orders,
-                    "missing_units": max(ZERO, required - c.assigned),
+                    "missing_units": max(ZERO, required - c.assigned - c.consumed),
                     "material_unit": art.material_unit,
                     "units_per_package": art.material_units_per_package,
                 }
@@ -410,7 +457,7 @@ def material_state(db: Session, study: Study, readiness: dict) -> str:
     """Liefer-/Materialstand getrennt vom Studienfortschritt (URS-034)."""
     if readiness["fully_covered"]:
         return "complete"
-    if any(ln["assigned_units"] > 0 for ln in readiness["lines"]):
+    if any(ln["assigned_units"] > 0 or ln["consumed_units"] > 0 for ln in readiness["lines"]):
         return "partial"
     if db.scalar(select(OrderLine.id).join(Order).where(OrderLine.study_id == study.id, Order.status == OrderStatus.FORM_SENT.value)):
         return "ordered"
@@ -462,15 +509,20 @@ def to_json(value):
 
 
 def closing_blockers(db: Session, study: Study) -> list[dict]:
-    """Offene Bestellrestmengen müssen vor dem Abschluss geklärt (geliefert oder geschlossen) sein (RM-45)."""
+    """Offene Bestellrestmengen und nicht gebuchte Ergebniszeilen müssen vor dem Abschluss geklärt sein (RM-45, URS-036)."""
+    out = []
+    open_rows = db.scalar(
+        select(func.count()).select_from(ResultRow).where(ResultRow.study_id == study.id, ResultRow.status == RowStatus.OPEN)
+    )
+    if open_rows:
+        out.append({"result_rows": open_rows})
     lines = list(
         db.execute(select(OrderLine).join(Order).where(OrderLine.study_id == study.id, Order.status.in_(PENDING_ORDERS))).scalars()
     )
     if not lines:
-        return []
+        return out
     arts = {a.id: a for a in db.scalars(select(Article).where(Article.id.in_({ln.article_id for ln in lines})))}
     delivered = delivered_units(db, [ln.id for ln in lines])
-    out = []
     for ln in lines:
         rest = open_units(ln, arts[ln.article_id], delivered.get(ln.id, ZERO))
         if rest > 0:
