@@ -68,6 +68,7 @@ def batch_json(db: Session, batch: Batch, article: Article, bal: dict, assignmen
         "article_id": article.id,
         "article_no": article.article_no,
         "article_name": article.name,
+        "category": article.category,
         "lot_fr": batch.lot_fr,
         "lot_ua": batch.lot_ua,
         "label": batch.label,
@@ -83,6 +84,7 @@ def batch_json(db: Session, batch: Batch, article: Article, bal: dict, assignmen
         "consumption_unit": article.consumption_unit,
         "physical": _f(physical),
         "assigned": _f(assigned),
+        "consumed": _f(bal.get("consumed", Decimal(0))),
         "free": _f(free),
         "free_usable": 0.0 if expired else _f(free),
         "physical_packages": _f(physical / upp),
@@ -109,8 +111,11 @@ def _batches_out(db: Session, batches: list[Batch], today: date) -> list[dict]:
     arts = {a.id: a for a in db.scalars(select(Article).where(Article.id.in_({b.article_id for b in batches})))}
     ids = [b.id for b in batches]
     bal = stock.balances(db, ids)
+    consumed: dict[int, Decimal] = {}
+    for (batch_id, *_rest), qty in stock.consumption_map(db, batch_ids=ids).items():
+        consumed[batch_id] = consumed.get(batch_id, Decimal(0)) + qty
     asg = _assignments_for(db, ids)
-    return [batch_json(db, b, arts[b.article_id], bal[b.id], asg[b.id], today) for b in batches]
+    return [batch_json(db, b, arts[b.article_id], {**bal[b.id], "consumed": consumed.get(b.id, Decimal(0))}, asg[b.id], today) for b in batches]
 
 
 # --- Wareneingang ------------------------------------------------------------------------
@@ -276,9 +281,14 @@ class BatchFilter:
         study_id: int | None = None,
         expiry_within: int | None = None,
         location: str | None = None,
+        category: str | None = None,
+        unit: str | None = None,
+        expiry_from: date | None = None,
+        expiry_to: date | None = None,
     ):
         self.q, self.article_id, self.status = q, article_id, status
         self.study_id, self.expiry_within, self.location = study_id, expiry_within, location
+        self.category, self.unit, self.expiry_from, self.expiry_to = category, unit, expiry_from, expiry_to
 
 
 def _filtered_batches(db: Session, f: BatchFilter) -> list[dict]:
@@ -286,6 +296,17 @@ def _filtered_batches(db: Session, f: BatchFilter) -> list[dict]:
     stmt = select(Batch).order_by(Batch.expiry_date, Batch.id)
     if f.article_id is not None:
         stmt = stmt.where(Batch.article_id == f.article_id)
+    if f.expiry_from:
+        stmt = stmt.where(Batch.expiry_date >= f.expiry_from)
+    if f.expiry_to:
+        stmt = stmt.where(Batch.expiry_date <= f.expiry_to)
+    if f.category or f.unit:
+        arts = select(Article.id)
+        if f.category:
+            arts = arts.where(Article.category == f.category)
+        if f.unit:
+            arts = arts.where(Article.material_unit == f.unit)
+        stmt = stmt.where(Batch.article_id.in_(arts))
     batches = list(db.scalars(stmt))
     if f.q:
         needle = f.q.strip().casefold()

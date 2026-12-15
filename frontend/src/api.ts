@@ -216,6 +216,8 @@ export interface StockBatch {
   consumption_unit: string;
   physical: number;
   assigned: number;
+  consumed: number;
+  category: string;
   free: number;
   free_usable: number;
   physical_packages: number;
@@ -360,6 +362,29 @@ export interface ImportRow {
 export interface ImportDetail extends ImportSummary {
   items: ImportRow[];
   deliveries?: { id: number; delivery_no: string }[];
+}
+
+export interface OpenAssignment {
+  kind: "delivery" | "result";
+  import_id: number;
+  filename: string;
+  uploaded_at: string;
+  uploaded_by: string;
+  row_id: number;
+  ref: string;
+  run_id: string;
+  value: string;
+  study_id: number | null;
+  study_code: string;
+  missing: string[];
+  issues: string[];
+  ready: boolean;
+}
+
+export interface OpenAssignments {
+  items: OpenAssignment[];
+  kpis: { open_rows: number; incomplete: number; ready: number; delivery_imports: number; result_imports: number };
+  missing_types: string[];
 }
 
 export interface ResultImportSummary {
@@ -570,6 +595,7 @@ export interface OrderListItem {
   created_at: string;
   sent_at: string | null;
   open_lines: number;
+  next_needed_by: string | null;
   overdue_lines: number;
 }
 

@@ -9,7 +9,9 @@ Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, St
 Reservierung und Freigabe, Chargenbindung) und Materialdeckung (Startbedingung, Systemstatus "Material verfügbar").
 Lieferformular (Excel-Export mit Formular-/Positionsnummern, Import mit Dublettenschutz, Prüf- und Zuordnungsdialog)
 sind ebenfalls umgesetzt. Geräteimport (UniCAP-Ergebnisdatei, Verbrauchsbuchung je Einzelbestimmung mit Zuordnung zu
-Studie, Run und Charge, Dublettenschutz, Korrektur durch Gegenbuchung) ist umgesetzt. Die übrigen Dashboards folgen.
+Studie, Run und Charge, Dublettenschutz, Korrektur durch Gegenbuchung) ist umgesetzt. Die Dashboards (Studien,
+Bestellungen/Lieferungen, Materialbestand, gemeinsame Liste offener Importzuordnungen und eine Übersicht) sind
+vorhanden. SAP-Datumsabfrage und Fortschritt je Run folgen.
 
 ## Aufbau
 

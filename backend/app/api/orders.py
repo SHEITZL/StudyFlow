@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.studies import load_study
@@ -15,9 +15,11 @@ from app.auth.permissions import Decision, decide
 from app.config import Settings
 from app.db import get_db, utcnow
 from app.domain import archive
+from app.models.masterdata import Article
 from app.models.order import Order, OrderKind, OrderLine, OrderStatus
+from app.models.stock import Batch, StockMovement
 from app.models.study import Study
-from app.models.user import User
+from app.models.user import User, normalize_username
 from app.services import audit, order_export, order_form, ordering, stock
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -73,9 +75,14 @@ class OrderFilter:
         overdue: bool | None = None,
         created_from: date | None = None,
         created_to: date | None = None,
+        group_id: int | None = None,
+        owner: str | None = None,
+        needed_from: date | None = None,
+        needed_to: date | None = None,
     ):
         self.status, self.kind, self.study_id, self.q = status, kind, study_id, q
         self.overdue, self.created_from, self.created_to = overdue, created_from, created_to
+        self.group_id, self.owner, self.needed_from, self.needed_to = group_id, owner, needed_from, needed_to
 
 
 # --- Hilfsfunktionen -----------------------------------------------------------
@@ -150,7 +157,30 @@ def _filtered(db: Session, user: User, f: OrderFilter) -> list[Order]:
         stmt = stmt.where(Order.lines.any(OrderLine.study_id == f.study_id))
     if f.q:
         like = f"%{f.q.strip()}%"
-        stmt = stmt.where(Order.order_no.ilike(like) | Order.external_ref.ilike(like))
+        article_ids = select(Article.id).where(Article.article_no.ilike(like) | Article.name.ilike(like))
+        delivered_lines = (
+            select(StockMovement.order_line_id)
+            .join(Batch, Batch.id == StockMovement.batch_id)
+            .where(StockMovement.order_line_id.is_not(None), Batch.lot_fr.ilike(like) | Batch.lot_ua.ilike(like))
+        )
+        stmt = stmt.where(
+            or_(
+                Order.order_no.ilike(like), Order.external_ref.ilike(like),
+                Order.lines.any(OrderLine.article_id.in_(article_ids)), Order.lines.any(OrderLine.plan_lot.ilike(like)),
+                Order.lines.any(OrderLine.id.in_(delivered_lines)),
+            )
+        )
+    if f.group_id is not None:
+        stmt = stmt.where(Order.lines.any(OrderLine.study_id.in_(select(Study.id).where(Study.group_id == f.group_id))))
+    if f.owner:
+        stmt = stmt.where(Order.lines.any(OrderLine.study_id.in_(select(Study.id).where(Study.owner == normalize_username(f.owner)))))
+    if f.needed_from or f.needed_to:
+        window = [OrderLine.needed_by.is_not(None)]
+        if f.needed_from:
+            window.append(OrderLine.needed_by >= f.needed_from)
+        if f.needed_to:
+            window.append(OrderLine.needed_by <= f.needed_to)
+        stmt = stmt.where(Order.lines.any(and_(*window)))
     if f.created_from:
         stmt = stmt.where(Order.created_at >= datetime.combine(f.created_from, time.min, tzinfo=timezone.utc))
     if f.created_to:
@@ -186,6 +216,7 @@ def list_orders(f: OrderFilter = Depends(), db: Session = Depends(get_db), user:
                 "id": o.id, "order_no": o.order_no, "external_ref": o.external_ref, "kind": o.kind, "status": o.status,
                 "studies": sorted(study_codes), "lines": len(o.lines), "created_by": o.created_by, "created_at": o.created_at,
                 "sent_at": o.sent_at, "open_lines": len(open_lines),
+                "next_needed_by": min((ln.needed_by for ln in open_lines if ln.needed_by), default=None),
                 "overdue_lines": sum(1 for ln in open_lines if ln.needed_by and ln.needed_by < today),
             }
         )

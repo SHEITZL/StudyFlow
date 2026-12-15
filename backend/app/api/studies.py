@@ -409,7 +409,8 @@ def _filtered(db: Session, user: User, f: StudyFilter) -> list[Study]:
     if f.owner:
         stmt = stmt.where(Study.owner == normalize_username(f.owner))
     if f.q:
-        stmt = stmt.where(Study.code.ilike(f"%{f.q.strip()}%"))
+        like = f"%{f.q.strip()}%"
+        stmt = stmt.where(Study.code.ilike(like) | Study.assay_id.in_(select(Assay.id).where(Assay.code.ilike(like) | Assay.name.ilike(like))))
     if f.device_type:
         stmt = stmt.where(Study.runs.any(StudyRun.device_type == f.device_type))
     if f.start_from:

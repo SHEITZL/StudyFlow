@@ -1,10 +1,10 @@
 import { Fragment, useState } from "react";
-import { api, ApiError, send, type StockBatch, type StockBatchDetail, type StockKpis, type StudySummary } from "../api";
+import { api, ApiError, send, type Article, type StockBatch, type StockBatchDetail, type StockKpis, type StudySummary } from "../api";
 import { useCan } from "../auth";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
 
-const NO_FILTER = { q: "", status: "all", expiry_within: "", location: "" };
+const NO_FILTER = { q: "", status: "all", expiry_within: "", location: "", category: "", unit: "", study_id: "", expiry_from: "", expiry_to: "" };
 const fmt = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(n);
 
 export default function StockPage() {
@@ -17,6 +17,9 @@ export default function StockPage() {
   const query = params.toString();
   const { data, error, reload } = useFetch<StockBatch[]>(`/stock/batches?${query}`);
   const kpis = useFetch<StockKpis>(`/stock/summary?${query}`);
+  const articles = useFetch<Article[]>("/articles?limit=2000");
+  const studies = useFetch<StudySummary[]>("/studies?archive=active");
+  const distinct = (pick: (a: Article) => string) => [...new Set((articles.data ?? []).map(pick).filter(Boolean))].sort();
   const [open, setOpen] = useState<number | null>(null);
 
   return (
@@ -61,6 +64,35 @@ export default function StockPage() {
           {t("delivery.location")}
           <input value={filters.location} onChange={(e) => set({ location: e.target.value })} />
         </label>
+        <label>
+          {t("filter.category")}
+          <select value={filters.category} onChange={(e) => set({ category: e.target.value })}>
+            <option value="">{t("studies.any")}</option>
+            {distinct((a) => a.category).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label>
+          {t("filter.unit")}
+          <select value={filters.unit} onChange={(e) => set({ unit: e.target.value })}>
+            <option value="">{t("studies.any")}</option>
+            {distinct((a) => a.material_unit).map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+        </label>
+        <label>
+          {t("stock.study")}
+          <select value={filters.study_id} onChange={(e) => set({ study_id: e.target.value })}>
+            <option value="">{t("studies.any")}</option>
+            {(studies.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.code}</option>)}
+          </select>
+        </label>
+        <label>
+          {t("filter.expiryFrom")}
+          <input type="date" value={filters.expiry_from} onChange={(e) => set({ expiry_from: e.target.value })} />
+        </label>
+        <label>
+          {t("filter.expiryTo")}
+          <input type="date" value={filters.expiry_to} onChange={(e) => set({ expiry_to: e.target.value })} />
+        </label>
         <div className="actions">
           <button onClick={() => setFilters(NO_FILTER)}>{t("filter.reset")}</button>
         </div>
@@ -78,6 +110,7 @@ export default function StockPage() {
                 <th>{t("stock.bulk")}</th>
                 <th className="num">{t("stock.physical")}</th>
                 <th className="num">{t("stock.assigned")}</th>
+                <th className="num">{t("stock.consumed")}</th>
                 <th className="num">{t("stock.free")}</th>
                 <th className="num">{t("stock.packages")}</th>
                 <th>{t("stock.studies")}</th>
@@ -96,20 +129,21 @@ export default function StockPage() {
                     <td>{b.bulk_manufacture_date}</td>
                     <td className="num">{fmt(b.physical)} {b.material_unit}</td>
                     <td className="num">{fmt(b.assigned)}</td>
+                    <td className="num">{fmt(b.consumed)}</td>
                     <td className="num"><strong>{fmt(b.free)}</strong></td>
                     <td className="num">{fmt(b.physical_packages)} {b.package_unit}</td>
                     <td>{b.assignments.map((a) => a.study_code).filter((v, i, arr) => arr.indexOf(v) === i).join(", ")}</td>
                   </tr>
                   {open === b.id && (
                     <tr>
-                      <td colSpan={9}><BatchDetail id={b.id} onChange={reload} /></td>
+                      <td colSpan={10}><BatchDetail id={b.id} onChange={reload} /></td>
                     </tr>
                   )}
                 </Fragment>
               ))}
               {data.length === 0 && (
                 <tr>
-                  <td colSpan={9}>{t("common.none")}</td>
+                  <td colSpan={10}>{t("common.none")}</td>
                 </tr>
               )}
             </tbody>

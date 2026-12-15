@@ -84,7 +84,7 @@ export default function StudiesPage() {
 
       <div className="card form filters">
         <label>
-          {t("studies.code")}
+          {t("filter.studySearch")}
           <input value={filters.q} onChange={(e) => set({ q: e.target.value })} />
         </label>
         <label>

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { OrderKpis, OrderListItem } from "../api";
+import type { Group, OrderKpis, OrderListItem } from "../api";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
 
-const NO_FILTER = { q: "", status: "", kind: "", overdue: "", created_from: "", created_to: "" };
+const NO_FILTER = { q: "", status: "", kind: "", overdue: "", created_from: "", created_to: "", group_id: "", owner: "", needed_from: "", needed_to: "" };
 type Filters = typeof NO_FILTER;
 
 export default function OrdersPage() {
@@ -17,6 +17,7 @@ export default function OrdersPage() {
   const query = params.toString();
   const { data, error } = useFetch<OrderListItem[]>(`/orders?${query}`);
   const kpis = useFetch<OrderKpis>(`/orders/summary?${query}`);
+  const groups = useFetch<Group[]>("/groups");
 
   return (
     <>
@@ -40,8 +41,19 @@ export default function OrdersPage() {
 
       <div className="card form filters">
         <label>
-          {t("orders.no")}
+          {t("filter.orderSearch")}
           <input value={filters.q} onChange={(e) => set({ q: e.target.value })} />
+        </label>
+        <label>
+          {t("filter.group")}
+          <select value={filters.group_id} onChange={(e) => set({ group_id: e.target.value })}>
+            <option value="">{t("studies.any")}</option>
+            {(groups.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.code}</option>)}
+          </select>
+        </label>
+        <label>
+          {t("filter.owner")}
+          <input value={filters.owner} onChange={(e) => set({ owner: e.target.value })} />
         </label>
         <label>
           {t("common.status")}
@@ -69,6 +81,14 @@ export default function OrdersPage() {
           {t("orders.createdAt")} ({t("filter.startTo")})
           <input type="date" value={filters.created_to} onChange={(e) => set({ created_to: e.target.value })} />
         </label>
+        <label>
+          {t("filter.neededFrom")}
+          <input type="date" value={filters.needed_from} onChange={(e) => set({ needed_from: e.target.value })} />
+        </label>
+        <label>
+          {t("filter.neededTo")}
+          <input type="date" value={filters.needed_to} onChange={(e) => set({ needed_to: e.target.value })} />
+        </label>
         <label className="check">
           <input type="checkbox" checked={filters.overdue === "true"} onChange={(e) => set({ overdue: e.target.checked ? "true" : "" })} />
           {t("orders.overdue")}
@@ -92,6 +112,7 @@ export default function OrdersPage() {
               <th className="num">{t("orders.positions")}</th>
               <th>{t("orders.createdAt")}</th>
               <th>{t("orders.sentAt")}</th>
+              <th>{t("orders.nextNeeded")}</th>
             </tr>
           </thead>
           <tbody>
@@ -108,11 +129,12 @@ export default function OrdersPage() {
                 </td>
                 <td>{new Date(o.created_at).toLocaleDateString()}</td>
                 <td>{o.sent_at ? new Date(o.sent_at).toLocaleDateString() : ""}</td>
+                <td>{o.next_needed_by}</td>
               </tr>
             ))}
             {data.length === 0 && (
               <tr>
-                <td colSpan={8}>{t("common.none")}</td>
+                <td colSpan={9}>{t("common.none")}</td>
               </tr>
             )}
           </tbody>
