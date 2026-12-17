@@ -31,6 +31,7 @@ export interface User {
   display_name: string;
   role: "admin" | "superuser" | "user";
   active: boolean;
+  group_id: number | null;
 }
 
 export interface Me {
@@ -57,6 +58,19 @@ export interface Article {
   active: boolean;
 }
 
+export interface AssaySetItem {
+  role: string;
+  article_id: number;
+  article_no: string;
+  article_name: string;
+}
+
+export interface RoleChange {
+  role: string;
+  old_article_id: number | null;
+  new_article_id: number | null;
+}
+
 export interface AssaySet {
   id: number;
   code: string;
@@ -64,7 +78,24 @@ export interface AssaySet {
   assay_code: string;
   device_type: string;
   active: boolean;
-  items: { role: string; article_id: number; article_no: string; article_name: string }[];
+  version: number;
+  items: AssaySetItem[];
+  changes: RoleChange[];
+}
+
+export interface SetImpact {
+  study_id: number;
+  code: string;
+  status: string;
+  owner: string;
+  roles: string[];
+  conflicts: { open_order_lines: number; assigned_units: number; consumed_units: number };
+  can_apply: boolean;
+}
+
+export interface DeviceType {
+  device_type: string;
+  assay_ids: number[];
 }
 
 export interface Assay {
@@ -97,6 +128,8 @@ export interface TemplateParam {
 export interface Template {
   id: number;
   name: string;
+  id_prefix: string;
+  run_defaults: Partial<Record<RunNumberField, number>>;
   description: string;
   start_condition: "full" | "per_run";
   version: number;
@@ -610,7 +643,10 @@ export interface OrderKpis {
 export interface Study {
   id: number;
   code: string;
-  template: { id: number; name: string; version: number; start_condition: "full" | "per_run"; parameters: TemplateParam[] };
+  template: {
+    id: number; name: string; version: number; start_condition: "full" | "per_run"; parameters: TemplateParam[];
+    run_defaults: Partial<Record<RunNumberField, number>>;
+  };
   assay_id: number | null;
   group_id: number | null;
   owner: string;
@@ -629,6 +665,7 @@ export interface Study {
   totals: Totals;
   totals_by_device_type: Record<string, Totals>;
   issues: Issue[];
+  warnings: Issue[];
   actions: {
     can_edit: boolean;
     can_delete: boolean;

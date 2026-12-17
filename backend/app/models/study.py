@@ -46,6 +46,10 @@ class StudyTemplate(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), unique=True)
+    # Kürzel für die systemvergebene Studien-ID; leer = noch nicht gepflegt
+    id_prefix: Mapped[str] = mapped_column(String(12), default="")
+    # Vorbelegung neuer Run-Zeilen je Zählfeld, z. B. {"calib_points": 12}
+    run_defaults: Mapped[dict] = mapped_column(JSON, default=dict)
     description: Mapped[str] = mapped_column(Text, default="")
     start_condition: Mapped[str] = mapped_column(String(20), default=StartCondition.FULL.value)
     version: Mapped[int] = mapped_column(Integer, default=1)

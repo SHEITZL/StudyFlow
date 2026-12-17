@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { usePrivileged } from "../auth";
 import {
   send,
   type Assay,
+  type DeviceType,
   type Group,
   type Issue,
   type Material,
@@ -27,6 +29,12 @@ const NUMBER_FIELDS: RunNumberField[] = [
   "calib_curves", "calib_points", "calib_replicates", "curve_controls", "cc_replicates",
 ];
 const TOTAL_ROWS: (keyof Totals)[] = ["samples", "positive_controls", "negative_controls", "calibrator", "curve_controls", "total"];
+
+/** Nächste freie Run-ID der Form R<n>. */
+function nextRunId(runs: Run[]): string {
+  const used = runs.map((r) => /^R(\d+)$/.exec(r.run_id)).filter(Boolean).map((m) => Number(m![1]));
+  return `R${Math.max(runs.length, ...used) + 1}`;
+}
 
 interface Form {
   assay_id: number | null;
@@ -89,10 +97,12 @@ function ParamInput({ p, value, disabled, onChange }: {
 export default function StudyPage() {
   const { id } = useParams();
   const { t, tr } = useI18n();
+  const privileged = usePrivileged();
   const nav = useNavigate();
   const { data: study, error, reload } = useFetch<Study>(`/studies/${id}`);
   const assays = useFetch<Assay[]>("/assays");
   const groups = useFetch<Group[]>("/groups");
+  const deviceTypes = useFetch<DeviceType[]>("/device-types");
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -172,8 +182,12 @@ export default function StudyPage() {
   };
 
   const copy = () => {
-    const code = window.prompt(t("study.copyCode"));
-    if (!code) return;
+    let code = "";
+    if (privileged) {
+      const input = window.prompt(t("study.copyCode"), "");
+      if (input === null) return;
+      code = input.trim();
+    } else if (!window.confirm(t("study.copyConfirm"))) return;
     act(async () => {
       const created = await send<{ id: number }>("POST", `/studies/${study.id}/copy`, { code });
       nav(`/studies/${created.id}`);
@@ -193,9 +207,23 @@ export default function StudyPage() {
     const blank = Object.fromEntries(NUMBER_FIELDS.map((f) => [f, null])) as Record<RunNumberField, number | null>;
     const texts = Object.fromEntries(TEXT_FIELDS.map((f) => [f, ""])) as Record<RunTextField, string>;
     edit({
-      runs: [...form.runs, { ...blank, ...texts, run_id: `R${form.runs.length + 1}`, plan_lot: last?.plan_lot ?? "Lot 1", device_type: last?.device_type ?? "" }],
+      runs: [
+        ...form.runs,
+        {
+          ...blank, ...study.template.run_defaults, ...texts,
+          run_id: nextRunId(form.runs), plan_lot: last?.plan_lot ?? "Lot 1", device_type: last?.device_type ?? "",
+        },
+      ],
     });
   };
+
+  const copyRun = (i: number) =>
+    edit({ runs: [...form.runs.slice(0, i + 1), { ...form.runs[i], run_id: nextRunId(form.runs) }, ...form.runs.slice(i + 1)] });
+
+  // Gerätetypen mit Reagenzienkombination für den gewählten Test zuerst
+  const forAssay = (deviceTypes.data ?? []).filter((d) => form.assay_id !== null && d.assay_ids.includes(form.assay_id));
+  const otherDevices = (deviceTypes.data ?? []).filter((d) => !forAssay.includes(d));
+  const knownDevice = (v: string) => (deviceTypes.data ?? []).some((d) => d.device_type === v);
 
   const issueText = (i: Issue) => {
     const where = [i.ref, i.field && i.code.startsWith("run.") ? tr(`run.${i.field}`) : ""].filter(Boolean).join(" – ");
@@ -286,8 +314,9 @@ export default function StudyPage() {
           <table className="runs">
             <thead>
               <tr>
-                {TEXT_FIELDS.map((f) => <th key={f}>{tr(`run.${f}`)}</th>)}
-                {NUMBER_FIELDS.map((f) => <th key={f}>{tr(`run.${f}`)}</th>)}
+                {[...TEXT_FIELDS, ...NUMBER_FIELDS].map((f) => (
+                  <th key={f} title={tr(`runHelp.${f}`)}>{tr(`run.${f}`)}<span className="help">ⓘ</span></th>
+                ))}
                 <th />
               </tr>
             </thead>
@@ -296,7 +325,27 @@ export default function StudyPage() {
                 <tr key={i}>
                   {TEXT_FIELDS.map((f) => (
                     <td key={f}>
-                      <input disabled={readOnly} value={r[f]} onChange={(e) => editRun(i, { [f]: e.target.value } as Partial<Run>)} />
+                      {f === "device_type" ? (
+                        <select
+                          disabled={readOnly} value={r.device_type}
+                          title={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? t("study.unknownDevice") : undefined}
+                          className={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? "error" : undefined}
+                          onChange={(e) => editRun(i, { device_type: e.target.value })}
+                        >
+                          <option value="">–</option>
+                          {r.device_type && deviceTypes.data && !knownDevice(r.device_type) && (
+                            <option value={r.device_type}>{r.device_type} ({t("study.unknownDevice")})</option>
+                          )}
+                          {forAssay.map((d) => <option key={d.device_type} value={d.device_type}>{d.device_type}</option>)}
+                          {otherDevices.map((d) => (
+                            <option key={d.device_type} value={d.device_type}>
+                              {d.device_type}{form.assay_id !== null ? ` (${t("study.noSetForAssay")})` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input disabled={readOnly} value={r[f]} onChange={(e) => editRun(i, { [f]: e.target.value } as Partial<Run>)} />
+                      )}
                     </td>
                   ))}
                   {NUMBER_FIELDS.map((f) => (
@@ -312,9 +361,12 @@ export default function StudyPage() {
                       />
                     </td>
                   ))}
-                  <td>
+                  <td className="actions-cell">
                     {!readOnly && (
-                      <button onClick={() => edit({ runs: form.runs.filter((_, j) => j !== i) })}>{t("common.remove")}</button>
+                      <>
+                        <button onClick={() => copyRun(i)}>{t("study.copyRun")}</button>
+                        <button onClick={() => edit({ runs: form.runs.filter((_, j) => j !== i) })}>{t("common.remove")}</button>
+                      </>
                     )}
                   </td>
                 </tr>
@@ -328,6 +380,9 @@ export default function StudyPage() {
       <MaterialsSection
         studyId={study.id}
         assayId={form.assay_id}
+        savedAssayId={study.assay_id}
+        assayCodes={Object.fromEntries((assays.data ?? []).map((a) => [a.id, a.code]))}
+        foreignMaterials={study.warnings.some((w) => w.code === "material.other_assay")}
         materials={form.materials}
         deviceTypes={[...new Set(form.runs.map((r) => r.device_type).filter(Boolean))]}
         planLots={[...new Set(form.runs.map((r) => r.plan_lot || "Lot 1"))]}
@@ -372,6 +427,14 @@ export default function StudyPage() {
           <ul className="items">
             {study.issues.map((i, n) => <li key={n}>{issueText(i)}</li>)}
           </ul>
+        )}
+        {study.warnings.length > 0 && (
+          <>
+            <h2>{t("study.warnings")}</h2>
+            <ul className="items warn">
+              {study.warnings.map((i, n) => <li key={n}>{issueText(i)}</li>)}
+            </ul>
+          </>
         )}
       </section>
 

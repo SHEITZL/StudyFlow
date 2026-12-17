@@ -30,3 +30,16 @@ def test_changes_are_audited_and_audit_is_admin_only(client, user_headers):
     assert log[0]["old_value"]["role"] == "user" and log[0]["new_value"]["role"] == "superuser"
     assert log[0]["actor"] == ADMIN.upper()
     assert client.get("/api/audit", headers=user_headers).status_code == 403
+
+
+def test_user_default_group_is_maintained_by_admins_and_visible_in_me(client, user_headers):
+    group = client.post("/api/groups", json={"code": "VER"}).json()
+    me = client.get("/api/me", headers=user_headers).json()["user"]
+    assert me["group_id"] is None
+    assert client.patch(f"/api/users/{me['id']}", json={"group_id": group["id"]}, headers=user_headers).status_code == 403
+    assert client.patch(f"/api/users/{me['id']}", json={"group_id": 9999}).status_code == 422
+    assert client.patch(f"/api/users/{me['id']}", json={"group_id": group["id"]}).json()["group_id"] == group["id"]
+    assert client.get("/api/me", headers=user_headers).json()["user"]["group_id"] == group["id"]
+    # Andere Änderungen lassen die Gruppe stehen, ein explizites null setzt sie zurück
+    assert client.patch(f"/api/users/{me['id']}", json={"display_name": "X"}).json()["group_id"] == group["id"]
+    assert client.patch(f"/api/users/{me['id']}", json={"group_id": None}).json()["group_id"] is None

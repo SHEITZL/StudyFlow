@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import type { Kpis, OpenAssignments, OrderKpis, StockKpis, StudySummary } from "../api";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import type { Group, Kpis, OpenAssignments, OrderKpis, StockKpis, StudySummary } from "../api";
+import { useMe } from "../auth";
 import { useI18n, type MessageKey } from "../i18n";
 import { useFetch } from "../useFetch";
 
@@ -135,23 +136,41 @@ export function OpenAssignmentsPage() {
 
 export function DashboardPage() {
   const { t } = useI18n();
-  const studies = useFetch<Kpis>("/studies/summary");
-  const orders = useFetch<OrderKpis>("/orders/summary");
-  const stock = useFetch<StockKpis>("/stock/summary");
-  const assignments = useFetch<OpenAssignments>("/open-assignments");
+  const me = useMe().user;
+  const [search, setSearch] = useSearchParams();
+  const groups = useFetch<Group[]>("/groups");
+  // Ohne Angabe in der Adresse gilt die Standardgruppe des Benutzers; "all" zeigt alle Gruppen
+  const param = search.get("group");
+  const group = param === "all" ? "" : (param ?? (me.group_id ? String(me.group_id) : ""));
+  const q = group ? `?group_id=${group}` : "";
+  const studies = useFetch<Kpis>(`/studies/summary${q}`);
+  const orders = useFetch<OrderKpis>(`/orders/summary${q}`);
+  const stock = useFetch<StockKpis>(`/stock/summary${q}`);
+  const assignments = useFetch<OpenAssignments>(`/open-assignments${q}`);
+  const link = (path: string) => (group ? `${path}?group=${group}` : `${path}?group=all`);
 
   return (
     <>
       <h1>{t("dash.title")}</h1>
+      <div className="toolbar">
+        <label>
+          {t("dash.group")}{" "}
+          <select value={group} onChange={(e) => setSearch({ group: e.target.value || "all" })}>
+            <option value="">{t("dash.allGroups")}</option>
+            {groups.data?.map((g) => <option key={g.id} value={g.id}>{g.code}</option>)}
+          </select>
+        </label>
+        {group && <span className="muted">{t("dash.groupHint")}</span>}
+      </div>
       <section className="card">
         <h2>{t("dash.studies")}</h2>
         <Tiles items={[["kpi.studies", studies.data?.studies], ["kpi.ready", studies.data?.ready_to_start], ["kpi.running", studies.data?.running], ["kpi.archived", studies.data?.archived]]} />
-        <Link to="/">{t("dash.open")}</Link>
+        <Link to={link("/")}>{t("dash.open")}</Link>
       </section>
       <section className="card">
         <h2>{t("dash.orders")}</h2>
         <Tiles items={[["kpi.orders", orders.data?.orders], ["kpi.openOrders", orders.data?.open_orders], ["kpi.openPositions", orders.data?.open_positions], ["kpi.overduePositions", orders.data?.overdue_positions]]} />
-        <Link to="/orders">{t("dash.open")}</Link>
+        <Link to={link("/orders")}>{t("dash.open")}</Link>
       </section>
       <section className="card">
         <h2>{t("dash.stock")}</h2>

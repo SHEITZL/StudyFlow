@@ -269,6 +269,15 @@ class AssaySetPatch(BaseModel):
     device_type: str | None = None
     active: bool | None = None
     items: list[SetItemIO] | None = None
+    reason: str = Field(min_length=1, max_length=1000)
+    # Verbrauchswerte des ersetzten Artikels für den neuen Artikel übernehmen (fehlen sonst in der Bedarfsberechnung)
+    copy_rules: bool = True
+
+
+class RoleChange(BaseModel):
+    role: ReagentRole
+    old_article_id: int | None = None
+    new_article_id: int | None = None
 
 
 class AssaySetOut(BaseModel):
@@ -278,10 +287,13 @@ class AssaySetOut(BaseModel):
     assay_code: str
     device_type: str
     active: bool
+    version: int
     items: list[SetItemOut]
+    # Nur in der Antwort auf eine Änderung: geänderte Rollen für die Übernahme in laufende Studien
+    changes: list[RoleChange] = []
 
 
-def _set_out(s: AssaySet) -> AssaySetOut:
+def _set_out(s: AssaySet, changes: list[RoleChange] | None = None) -> AssaySetOut:
     return AssaySetOut(
         id=s.id,
         code=s.code,
@@ -289,11 +301,35 @@ def _set_out(s: AssaySet) -> AssaySetOut:
         assay_code=s.assay.code,
         device_type=s.device_type,
         active=s.active,
+        version=s.version,
         items=[
             SetItemOut(role=i.role, article_id=i.article_id, article_no=i.article.article_no, article_name=i.article.name)
             for i in s.items
         ],
+        changes=changes or [],
     )
+
+
+def role_changes(old: dict[str, int], new: dict[str, int]) -> list[RoleChange]:
+    return [
+        RoleChange(role=role, old_article_id=old.get(role), new_article_id=new.get(role))
+        for role in sorted(set(old) | set(new))
+        if old.get(role) != new.get(role)
+    ]
+
+
+def _copy_rules(db: Session, s: AssaySet, changes: list[RoleChange]) -> None:
+    for ch in changes:
+        if ch.old_article_id is None or ch.new_article_id is None:
+            continue
+        base = select(ConsumptionRule).where(ConsumptionRule.assay_id == s.assay_id, ConsumptionRule.device_type == s.device_type)
+        existing = {r.determination_type for r in db.scalars(base.where(ConsumptionRule.article_id == ch.new_article_id))}
+        for r in db.scalars(base.where(ConsumptionRule.article_id == ch.old_article_id)).all():
+            if r.determination_type not in existing:
+                db.add(ConsumptionRule(
+                    assay_id=r.assay_id, device_type=r.device_type, article_id=ch.new_article_id,
+                    determination_type=r.determination_type, amount_per_determination=r.amount_per_determination, unit=r.unit,
+                ))
 
 
 def _set_snapshot(s: AssaySet) -> dict:
@@ -323,6 +359,18 @@ def _load_set(db: Session, set_id: int) -> AssaySet:
     if s is None:
         raise HTTPException(404, "Reagenzienkombination nicht gefunden")
     return s
+
+
+@router.get("/device-types")
+def list_device_types(db: Session = Depends(get_db), _: User = Depends(require("RM-15"))):
+    """Gerätetypen aus den aktiven Reagenzienkombinationen; nur dafür findet die Bedarfsberechnung Reagenzien."""
+    rows = db.execute(
+        select(AssaySet.device_type, AssaySet.assay_id).where(AssaySet.active.is_(True), AssaySet.device_type != "")
+    ).all()
+    by_type: dict[str, set[int]] = {}
+    for device, assay_id in rows:
+        by_type.setdefault(device, set()).add(assay_id)
+    return [{"device_type": d, "assay_ids": sorted(ids)} for d, ids in sorted(by_type.items())]
 
 
 @router.get("/assay-sets", response_model=list[AssaySetOut])
@@ -368,7 +416,8 @@ def update_assay_set(
 ):
     s = _load_set(db, set_id)
     old = _set_snapshot(s)
-    data = body.model_dump(exclude_unset=True, exclude={"items"})
+    old_items = {i.role: i.article_id for i in s.items}
+    data = body.model_dump(exclude_unset=True, exclude={"items", "reason", "copy_rules"})
     for key, value in data.items():
         if value is not None:
             setattr(s, key, value)
@@ -376,9 +425,16 @@ def update_assay_set(
         _replace_items(db, s, body.items)
     db.flush()
     s = _load_set(db, s.id)
-    audit.record(db, actor.username, "update", "assay_set", s.id, old=old, new=_set_snapshot(s))
+    changes = role_changes(old_items, {i.role: i.article_id for i in s.items})
+    if body.copy_rules:
+        _copy_rules(db, s, changes)
+    new = _set_snapshot(s)
+    if {k: v for k, v in new.items() if k != "version"} != {k: v for k, v in old.items() if k != "version"}:
+        s.version += 1
+        new = _set_snapshot(s)
+        audit.record(db, actor.username, "update", "assay_set", s.id, old=old, new=new, reason=body.reason)
     db.commit()
-    return _set_out(s)
+    return _set_out(_load_set(db, s.id), changes)
 
 
 # --- Verbrauchswerte ----------------------------------------------------------

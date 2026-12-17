@@ -22,8 +22,10 @@ class Filter:
         q: str | None = Query(default=None, max_length=100),
         date_from: date | None = None,
         date_to: date | None = None,
+        group_id: int | None = None,
     ):
         self.kind, self.missing, self.study_id, self.q, self.date_from, self.date_to = kind, missing, study_id, q, date_from, date_to
+        self.group_id = group_id
 
 
 @router.get("")
@@ -32,6 +34,7 @@ def list_open(f: Filter = Depends(), db: Session = Depends(get_db), user: User =
     _check("RM-37", user)
     _check("RM-42", user)
     result = open_assignments.collect(
-        db, kind=f.kind, missing=f.missing, study_id=f.study_id, q=f.q, date_from=f.date_from, date_to=f.date_to
+        db, kind=f.kind, missing=f.missing, study_id=f.study_id, q=f.q, date_from=f.date_from, date_to=f.date_to,
+        group_id=f.group_id,
     )
     return {**result, "missing_types": open_assignments.MISSING_TYPES}

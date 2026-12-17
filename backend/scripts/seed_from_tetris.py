@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app import models  # noqa: E402,F401
 from app.config import get_settings  # noqa: E402
 from app.db import make_engine, make_session_factory  # noqa: E402
-from app.domain.templates import STANDARD_PARAMETERS  # noqa: E402
+from app.domain.study_code import suggest_prefix  # noqa: E402
+from app.domain.templates import STANDARD_PARAMETERS, STANDARD_RUN_DEFAULTS  # noqa: E402
 from app.migrate import upgrade  # noqa: E402
 from app.models.masterdata import (  # noqa: E402
     Article,
@@ -201,6 +202,7 @@ def seed(db: Session, source: Path) -> dict[str, int]:
 
     existing_groups = {g.code for g in db.scalars(select(StudyGroup))}
     existing_templates = {t.name for t in db.scalars(select(StudyTemplate))}
+    taken_prefixes = {t.id_prefix for t in db.scalars(select(StudyTemplate)) if t.id_prefix}
     for row in studies:
         code = _text(row[1])
         if code and code not in existing_groups:
@@ -209,7 +211,11 @@ def seed(db: Session, source: Path) -> dict[str, int]:
             counts["groups"] += 1
         name = _text(row[0])
         if name and name not in existing_templates:
-            template = StudyTemplate(name=name, description=_text(row[2]), created_by="seed")
+            prefix = suggest_prefix(name, taken_prefixes)
+            taken_prefixes.add(prefix)
+            template = StudyTemplate(
+                name=name, id_prefix=prefix, run_defaults=dict(STANDARD_RUN_DEFAULTS), description=_text(row[2]), created_by="seed"
+            )
             for i, p in enumerate(STANDARD_PARAMETERS):
                 default = _buffer_from_notes(_text(row[2])) if p["key"] == "general_buffer_pct" else p["default_value"]
                 template.parameters.append(

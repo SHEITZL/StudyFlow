@@ -28,6 +28,12 @@ export function useMe(): Me {
   return me;
 }
 
+/** Admin/Superuser dürfen z. B. eine eigene Studien-ID vergeben; die Prüfung erfolgt serverseitig. */
+export function usePrivileged(): boolean {
+  const role = useMe().user.role;
+  return role === "admin" || role === "superuser";
+}
+
 /** Blendet Bedienelemente aus; die verbindliche Prüfung erfolgt serverseitig. */
 export function useCan(rmId: string): boolean {
   return useMe().permissions[rmId] !== "no";

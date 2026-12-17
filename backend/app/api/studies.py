@@ -11,10 +11,11 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth.deps import actor_of, current_user, require
 from app.auth.permissions import Decision, decide
 from app.db import get_db, utcnow
-from app.domain import archive, design
+from app.domain import archive, design, study_code
 from app.domain.demand import DEAD_VOLUME_SCOPES, SCOPES, WHOLE_UNIT_MODES
 from app.domain.status import MANUAL_TRANSITIONS
-from app.models.masterdata import Article, Assay, AssaySet, ReagentRole, StudyGroup
+from app.domain.templates import STANDARD_RUN_DEFAULTS
+from app.models.masterdata import Article, Assay, AssaySet, AssaySetItem, ReagentRole, StudyGroup
 from app.models.study import (
     Study,
     StudyMaterial,
@@ -79,7 +80,8 @@ class MaterialIO(BaseModel):
 
 
 class StudyCreate(BaseModel):
-    code: str = Field(min_length=1, max_length=100)
+    # Leer = systemvergebene ID; eine eigene ID dürfen nur Admin/Superuser setzen
+    code: str = Field(default="", max_length=100)
     template_id: int
     assay_id: int | None = None
     group_id: int | None = None
@@ -107,7 +109,7 @@ class StatusChange(BaseModel):
 
 
 class CopyBody(BaseModel):
-    code: str = Field(min_length=1, max_length=100)
+    code: str = Field(default="", max_length=100)
 
 
 class ReopenBody(BaseModel):
@@ -149,6 +151,7 @@ def _template_snapshot(t: StudyTemplate) -> dict:
         "name": t.name,
         "version": t.version,
         "start_condition": t.start_condition,
+        "run_defaults": dict(t.run_defaults or {}),
         "parameters": [
             {
                 "key": p.key,
@@ -273,7 +276,8 @@ def _study_out(db: Session, s: Study, user: User) -> dict:
     return {
         "id": s.id,
         "code": s.code,
-        "template": s.template_snapshot,
+        # Vorlagenstände vor Einführung der Run-Standardwerte erhalten die Standardvorbelegung
+        "template": {"run_defaults": STANDARD_RUN_DEFAULTS, **s.template_snapshot},
         "assay_id": s.assay_id,
         "assay_code": assay_code,
         "group_id": s.group_id,
@@ -297,8 +301,29 @@ def _study_out(db: Session, s: Study, user: User) -> dict:
         "totals": design.determination_totals(runs).to_dict(),
         "totals_by_device_type": {k: v.to_dict() for k, v in design.totals_by_device_type(runs).items()},
         "issues": _issue_dicts(_issues(s)),
+        "warnings": _issue_dicts(_material_warnings(db, s)),
         "actions": _actions(s, user),
     }
+
+
+def _material_warnings(db: Session, s: Study) -> list[design.Issue]:
+    """Nicht blockierend: Reagenzien aus Kombinationen anderer Tests, z. B. nach Testwechsel einer kopierten Studie."""
+    if s.assay_id is None or not s.materials:
+        return []
+    rows = db.execute(
+        select(AssaySet.assay_id, AssaySet.device_type, AssaySetItem.article_id)
+        .join(AssaySetItem, AssaySetItem.assay_set_id == AssaySet.id)
+        .where(AssaySet.active.is_(True), AssaySetItem.article_id.in_({m.article_id for m in s.materials}))
+    ).all()
+    own = {(dev, art) for assay, dev, art in rows if assay == s.assay_id}
+    foreign = {(dev, art) for assay, dev, art in rows if assay != s.assay_id}
+    out = []
+    for m in s.materials:
+        key = (m.device_type, m.article_id)
+        if key in foreign and key not in own:
+            art = db.get(Article, m.article_id)
+            out.append(design.Issue("material.other_assay", f"{art.article_no if art else m.article_id} ({m.device_type})"))
+    return out
 
 
 def _check_refs(db: Session, assay_id: int | None, group_id: int | None) -> None:
@@ -367,6 +392,27 @@ def _status_event(db: Session, s: Study, actor: str, frm: str | None, to: str, r
             study_id=s.id, actor=actor, from_status=frm, to_status=to, study_version=s.version, reason=reason
         )
     )
+
+
+# gemeinsam genutzt von der Übernahme geänderter Reagenzienkombinationen
+store_version = _store_version
+edit_permission = _edit_permission
+is_allowed_for = _allowed
+
+
+def _study_code(db: Session, actor: User, manual: str, template: StudyTemplate, assay_id: int | None) -> str:
+    manual = manual.strip()
+    if manual:
+        if not actor_of(actor).privileged:
+            raise HTTPException(403, "Eine eigene Studien-ID dürfen nur Admins/Superuser vergeben")
+        return manual
+    assay = db.get(Assay, assay_id) if assay_id else None
+    if assay is None:
+        raise HTTPException(422, "Für die Studien-ID wird ein Test benötigt")
+    try:
+        return study_code.next_code(template.id_prefix, assay.code, db.scalars(select(Study.code)))
+    except study_code.CodeError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def _new_study(db: Session, actor: User, **fields) -> Study:
@@ -470,6 +516,17 @@ def study_summary(f: StudyFilter = Depends(), db: Session = Depends(get_db), use
     }
 
 
+@router.get("/next-code")
+def preview_code(
+    template_id: int, assay_id: int, db: Session = Depends(get_db), actor: User = Depends(require("RM-05"))
+):
+    """Vorschau der ID, die beim Anlegen vergeben würde (verbindlich ist erst die Vergabe beim Speichern)."""
+    template = db.get(StudyTemplate, template_id)
+    if template is None:
+        raise HTTPException(404, "Vorlage nicht gefunden")
+    return {"code": _study_code(db, actor, "", template, assay_id)}
+
+
 @router.post("", status_code=201)
 def create_study(body: StudyCreate, db: Session = Depends(get_db), actor: User = Depends(require("RM-05"))):
     template = db.scalar(
@@ -478,6 +535,7 @@ def create_study(body: StudyCreate, db: Session = Depends(get_db), actor: User =
     if template is None or not template.active:
         raise HTTPException(422, "Vorlage nicht gefunden oder inaktiv")
     _check_refs(db, body.assay_id, body.group_id)
+    code = _study_code(db, actor, body.code, template, body.assay_id)
     owner = actor.username
     if body.owner and normalize_username(body.owner) != actor.username:
         _forbid_unless("RM-07", actor)
@@ -488,7 +546,7 @@ def create_study(body: StudyCreate, db: Session = Depends(get_db), actor: User =
     s = _new_study(
         db,
         actor,
-        code=body.code,
+        code=code,
         template_id=template.id,
         template_snapshot=snap,
         assay_id=body.assay_id,
@@ -517,18 +575,28 @@ def get_demand(study_id: int, db: Session = Depends(get_db), user: User = Depend
 
 
 @router.get("/{study_id}/material-proposal")
-def material_proposal(study_id: int, db: Session = Depends(get_db), user: User = Depends(require("RM-19"))):
-    """Hinterlegte Reagenzienkombinationen des Tests je Gerätetyp (URS-010); übernommen wird im Design."""
+def material_proposal(
+    study_id: int,
+    assay_id: int | None = None,
+    device_types: str | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("RM-19")),
+):
+    """Hinterlegte Reagenzienkombinationen des Tests je Gerätetyp (URS-010); übernommen wird im Design.
+
+    `assay_id` und `device_types` (kommagetrennt) erlauben den Vorschlag für noch nicht gespeicherte Formularwerte.
+    """
     s = _load(db, study_id, user)
-    if s.assay_id is None:
+    assay_id = assay_id if assay_id is not None else s.assay_id
+    if assay_id is None:
         return []
     sets = db.scalars(
         select(AssaySet)
-        .where(AssaySet.assay_id == s.assay_id, AssaySet.active.is_(True))
+        .where(AssaySet.assay_id == assay_id, AssaySet.active.is_(True))
         .options(selectinload(AssaySet.items))
         .order_by(AssaySet.code)
     ).all()
-    wanted = {r.device_type for r in s.runs if r.device_type}
+    wanted = {d.strip() for d in device_types.split(",") if d.strip()} if device_types is not None else {r.device_type for r in s.runs if r.device_type}
     devices = sorted(wanted or {a.device_type for a in sets})
     articles = {a.id: a for a in db.scalars(select(Article).where(Article.id.in_({i.article_id for a in sets for i in a.items})))}
     return [
@@ -694,7 +762,7 @@ def copy_study(study_id: int, body: CopyBody, db: Session = Depends(get_db), use
     s = _new_study(
         db,
         user,
-        code=body.code,
+        code=_study_code(db, user, body.code, src.template, src.assay_id),
         template_id=src.template_id,
         template_snapshot=src.template_snapshot,
         assay_id=src.assay_id,

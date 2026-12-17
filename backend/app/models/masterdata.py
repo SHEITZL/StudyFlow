@@ -88,6 +88,8 @@ class AssaySet(Base):
     assay_id: Mapped[int] = mapped_column(ForeignKey("assays.id"))
     device_type: Mapped[str] = mapped_column(String(50), default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Zählt jede Änderung; der alte Stand steht im Änderungsprotokoll
+    version: Mapped[int] = mapped_column(Integer, default=1)
 
     assay: Mapped[Assay] = relationship(back_populates="assay_sets")
     items: Mapped[list["AssaySetItem"]] = relationship(

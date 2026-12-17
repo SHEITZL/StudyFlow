@@ -54,3 +54,12 @@ tr.overdue td { background: #fdf1f0; }
 .warn { color: #9a6700; }
 button a, a button { text-decoration: none; }
 input:disabled, select:disabled, textarea:disabled { background: #eef1f5; color: #4a5565; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.25rem 0.7rem; min-width: 15rem; }
+.choices label { display: flex; align-items: center; gap: 0.25rem; font-size: 0.85rem; white-space: nowrap; }
+.choices input.narrow { width: 7rem; }
+.chip { display: inline-flex; align-items: center; background: #eaeff5; border-radius: 10px; padding: 0.1rem 0.2rem 0.1rem 0.5rem; font-size: 0.85rem; }
+.chip button { padding: 0 0.3rem; background: transparent; border: none; color: #1c2530; }
+small.warn { display: block; max-width: 14rem; }
+th .help { cursor: help; color: #1f5ea8; font-weight: normal; margin-left: 0.2rem; }
+td.actions-cell { white-space: nowrap; }
+td.actions-cell button + button { margin-left: 0.25rem; }

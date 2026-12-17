@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { send, type Assay, type Group, type Kpis, type StudySummary, type Template } from "../api";
-import { useCan } from "../auth";
+import { useCan, useMe, usePrivileged } from "../auth";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
 
@@ -23,7 +23,13 @@ export default function StudiesPage() {
   const { t, tr } = useI18n();
   const nav = useNavigate();
   const canCreate = useCan("RM-05");
-  const [filters, setFilters] = useState<Filters>(NO_FILTER);
+  const me = useMe().user;
+  const [search] = useSearchParams();
+  // Vorfilter: Gruppe aus der Übersicht (?group=…, "all" = alle), sonst die Standardgruppe des Benutzers
+  const [filters, setFilters] = useState<Filters>(() => {
+    const g = search.get("group");
+    return { ...NO_FILTER, group_id: g === "all" ? "" : (g ?? (me.group_id ? String(me.group_id) : "")) };
+  });
   const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch });
   const query = toQuery(filters);
   const { data, error } = useFetch<StudySummary[]>(`/studies?${query}`);
@@ -35,7 +41,13 @@ export default function StudiesPage() {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const toggle = (id: number) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
-  const [form, setForm] = useState({ code: "", template_id: "", assay_id: "", group_id: "" });
+  const [form, setForm] = useState({ code: "", template_id: "", assay_id: "", group_id: me.group_id ? String(me.group_id) : "" });
+  const [manualCode, setManualCode] = useState(false);
+  const privileged = usePrivileged();
+  const previewPath = creating && form.template_id && form.assay_id
+    ? `/studies/next-code?template_id=${form.template_id}&assay_id=${form.assay_id}`
+    : null;
+  const preview = useFetch<{ code: string }>(previewPath);
   const [formError, setFormError] = useState<string | null>(null);
 
   async function create(e: FormEvent) {
@@ -43,7 +55,7 @@ export default function StudiesPage() {
     setFormError(null);
     try {
       const body = {
-        code: form.code,
+        code: manualCode ? form.code : "",
         template_id: Number(form.template_id),
         assay_id: form.assay_id ? Number(form.assay_id) : null,
         group_id: form.group_id ? Number(form.group_id) : null,
@@ -155,20 +167,30 @@ export default function StudiesPage() {
         <form className="card form" onSubmit={create}>
           <label>
             {t("studies.code")}
-            <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+            {manualCode ? (
+              <input required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+            ) : (
+              <input disabled value={previewPath && !preview.error ? (preview.data?.code ?? "") : ""} placeholder={t("studies.codeAuto")} />
+            )}
           </label>
+          {privileged && (
+            <label className="check">
+              <input type="checkbox" checked={manualCode} onChange={(e) => setManualCode(e.target.checked)} />
+              {t("studies.codeManual")}
+            </label>
+          )}
           <label>
             {t("studies.template")}
             <select required value={form.template_id} onChange={(e) => setForm({ ...form, template_id: e.target.value })}>
               <option value="">{t("studies.choose")}</option>
               {templates.data?.map((x) => (
-                <option key={x.id} value={x.id}>{x.name}</option>
+                <option key={x.id} value={x.id}>{x.name}{x.id_prefix ? ` (${x.id_prefix})` : ""}</option>
               ))}
             </select>
           </label>
           <label>
             {t("studies.assay")}
-            <select value={form.assay_id} onChange={(e) => setForm({ ...form, assay_id: e.target.value })}>
+            <select required={!manualCode} value={form.assay_id} onChange={(e) => setForm({ ...form, assay_id: e.target.value })}>
               <option value="">{t("studies.choose")}</option>
               {assays.data?.map((x) => (
                 <option key={x.id} value={x.id}>{x.code}</option>
@@ -184,6 +206,7 @@ export default function StudiesPage() {
               ))}
             </select>
           </label>
+          {!manualCode && previewPath && preview.error && <p className="error">{preview.error}</p>}
           {formError && <p className="error">{formError}</p>}
           <div className="actions">
             <button type="submit">{t("studies.create")}</button>

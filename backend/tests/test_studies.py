@@ -16,7 +16,7 @@ RUN = dict(
 def template(client):
     r = client.post(
         "/api/templates",
-        json={"name": "Linearity", "start_condition": "per_run", "parameters": STANDARD_PARAMETERS},
+        json={"name": "Linearity", "id_prefix": "LIN", "start_condition": "per_run", "parameters": STANDARD_PARAMETERS},
     )
     assert r.status_code == 201, r.text
     return r.json()
@@ -50,8 +50,8 @@ def test_template_permissions(client, user_headers):
 
 
 def test_template_parameter_validation(client):
-    def post(params):
-        return client.post("/api/templates", json={"name": "T", "parameters": params})
+    def post(params, name="T"):
+        return client.post("/api/templates", json={"name": name, "parameters": params})
 
     base = {"key": "k", "label": "K", "datatype": "int"}
     assert post([base, base]).status_code == 422  # doppelter Schlüssel
@@ -61,6 +61,11 @@ def test_template_parameter_validation(client):
     dec = {"key": "a", "label": "A", "datatype": "decimal", "effect": "general_buffer_pct"}
     assert post([dec, {**dec, "key": "b"}]).status_code == 422  # Wirkung doppelt
     assert post([{**base, "key": "Bad Key"}]).status_code == 422
+    rl = {"key": "rl", "label": "RL", "datatype": "choice", "effect": "rounding_level"}
+    assert post([{**rl, "choices": ["study", "studie"]}]).status_code == 422  # unbekannter Wert für die Wirkung
+    assert post([{**rl, "choices": ["study", "study"]}]).status_code == 422  # doppelt
+    assert post([{**base, "datatype": "choice", "choices": ["a", " "]}]).status_code == 422  # leer
+    assert post([{**rl, "choices": ["study", "block"], "default_value": "block"}], name="T2").status_code == 201
     assert post([dec]).status_code == 201
 
 
@@ -172,8 +177,9 @@ def test_closed_design_stays_complete_and_only_privileged_may_change_it(client, 
 def test_status_and_closed_edit_rights_follow_study_owner(client, template, refs, user_headers):
     client.post("/api/users", json={"username": OTHER})
     # Der normale Benutzer legt die Studie an und ist damit Study Owner
-    s = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}, headers=user_headers).json()
-    assert s["owner"] == NORMAL.upper()
+    body = {"template_id": template["id"], "assay_id": refs[0]["id"]}
+    s = client.post("/api/studies", json=body, headers=user_headers).json()
+    assert s["owner"] == NORMAL.upper() and s["code"] == "LIN-70-001"
     client.put(f"/api/studies/{s['id']}", json=full_update(s, refs), headers=user_headers)
 
     stranger = {"X-Dev-User": OTHER}
@@ -206,7 +212,8 @@ def test_copy_creates_independent_draft_owned_by_copier(client, template, refs, 
     client.put(f"/api/studies/{s['id']}", json=full_update(s, refs))
     client.post(f"/api/studies/{s['id']}/status", json={"to": "design_done", "confirm": True})
 
-    copy = client.post(f"/api/studies/{s['id']}/copy", json={"code": "S2"}, headers=user_headers).json()
+    copy = client.post(f"/api/studies/{s['id']}/copy", json={}, headers=user_headers).json()
+    assert copy["code"] == "LIN-70-001"
     assert copy["status"] == "draft" and copy["owner"] == NORMAL.upper() and copy["version"] == 1
     assert copy["totals"]["total"] == 40 and copy["issues"] == []
 
@@ -216,7 +223,47 @@ def test_copy_creates_independent_draft_owned_by_copier(client, template, refs, 
         headers=user_headers,
     )
     assert client.get(f"/api/studies/{s['id']}").json()["totals"]["samples"] == 20
-    assert client.post(f"/api/studies/{s['id']}/copy", json={"code": "S2"}).status_code == 409
+    assert client.post(f"/api/studies/{s['id']}/copy", json={"code": copy["code"]}).status_code == 409
+
+
+def test_study_code_is_generated_per_template_and_assay(client, template, refs, user_headers):
+    assay, _ = refs
+    other = client.post("/api/assays", json={"code": "Ab-2"}).json()
+    preview = client.get("/api/studies/next-code", params={"template_id": template["id"], "assay_id": assay["id"]})
+    assert preview.json() == {"code": "LIN-70-001"}
+
+    def create(assay_id, **extra):
+        return client.post("/api/studies", json={"template_id": template["id"], "assay_id": assay_id, **extra}, headers=user_headers)
+
+    first = create(assay["id"]).json()
+    assert [first["code"], create(assay["id"]).json()["code"], create(other["id"]).json()["code"]] == [
+        "LIN-70-001", "LIN-70-002", "LIN-Ab2-001",
+    ]
+    # Gelöschte Studien behalten ihre Nummer
+    client.delete(f"/api/studies/{first['id']}")
+    assert create(assay["id"]).json()["code"] == "LIN-70-003"
+
+    assert create(None).status_code == 422  # ohne Test keine ID
+    assert create(assay["id"], code="EIGEN-1").status_code == 403  # nur Admin/Superuser
+    assert client.post("/api/studies", json={"template_id": template["id"], "code": "EIGEN-1"}).json()["code"] == "EIGEN-1"
+
+    bare = client.post("/api/templates", json={"name": "Ohne Kürzel"}).json()
+    r = client.post("/api/studies", json={"template_id": bare["id"], "assay_id": assay["id"]}, headers=user_headers)
+    assert r.status_code == 422 and "ID-Kürzel" in r.json()["detail"]
+
+
+def test_template_prefix_is_unique_and_suggested(client, template):
+    assert template["run_defaults"] == {"calib_points": 12, "calib_replicates": 2, "cc_replicates": 2}
+    custom = {"name": "Eigene", "run_defaults": {"calib_points": 6}}
+    assert client.post("/api/templates", json=custom).json()["run_defaults"] == {"calib_points": 6}
+    assert client.post("/api/templates", json={"name": "Falsch", "run_defaults": {"run_id": 1}}).status_code == 422
+    study = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).json()
+    assert study["template"]["run_defaults"]["calib_points"] == 12
+    clash = client.post("/api/templates", json={"name": "Andere", "id_prefix": "LIN"})
+    assert clash.status_code == 409
+    assert client.post("/api/templates", json={"name": "Klein", "id_prefix": "lin"}).status_code == 422
+    assert client.get("/api/templates/suggest-prefix", params={"name": "Linearity LP2"}).json() == {"id_prefix": "LINELP2"}
+    assert client.put(f"/api/templates/{template['id']}", json={"name": "Linearity", "id_prefix": "LIN"}).status_code == 200
 
 
 def test_delete_hides_study_and_is_audited(client, template, user_headers):
@@ -242,3 +289,116 @@ def test_study_list_filters(client, template, refs):
     assert [s["code"] for s in client.get("/api/studies", params={"group_id": group["id"]}).json()] == ["ALPHA"]
     assert len(client.get("/api/studies", params={"status": "draft"}).json()) == 2
     assert client.get("/api/studies", params={"status": "done"}).json() == []
+
+
+def test_changed_assay_set_is_applied_only_to_selected_running_studies(client, template, refs, user_headers):
+    assay, _ = refs
+    def art(no):
+        body = {"article_no": no, "name": no, "material_unit": "Flasche", "consumption_per_material_unit": 100}
+        return client.post("/api/articles", json=body).json()
+    well_a, well_b, stop, conj = art("W-A"), art("W-B"), art("STOP"), art("CONJ")
+    aset = client.post("/api/assay-sets", json={
+        "code": "70_L", "assay_id": assay["id"], "device_type": "Phadia 2.0",
+        "items": [{"role": "well", "article_id": well_a["id"]}, {"role": "stop_solution", "article_id": stop["id"]}],
+    }).json()
+    mats = [
+        {"article_id": well_a["id"], "role": "well", "device_type": "Phadia 2.0", "material_buffer_pct": 10},
+        {"article_id": stop["id"], "role": "stop_solution", "device_type": "Phadia 2.0"},
+    ]
+    studies = {}
+    for code in ("S1", "S2"):
+        s = client.post("/api/studies", json={"code": code, "template_id": template["id"]}).json()
+        assert client.put(f"/api/studies/{s['id']}", json=full_update(s, refs, materials=mats)).status_code == 200
+        studies[code] = s["id"]
+    client.post(f"/api/studies/{studies['S2']}/status", json={"to": "design_done", "confirm": True})
+    delivery = {"delivered_on": "2026-12-01", "lines": [
+        {"article_id": well_a["id"], "lot_fr": "L1", "expiry_date": "2030-01-01", "quantity": 3, "unit": "Flasche"},
+    ]}
+    assert client.post("/api/deliveries", json=delivery).status_code == 201
+    batch = client.get("/api/stock/batches").json()[0]
+    assign = {"batch_id": batch["id"], "study_id": studies["S2"], "plan_lot": "Lot 1", "device_type": "Phadia 2.0", "units": 2}
+    assert client.post("/api/stock/assign", json=assign).status_code == 201
+    other = client.post("/api/studies", json={"code": "S3", "template_id": template["id"]}).json()  # hat das neue Well schon
+    client.put(f"/api/studies/{other['id']}", json=full_update(other, refs, materials=[{**mats[0], "article_id": well_b["id"]}]))
+
+    items = [{"role": "well", "article_id": well_b["id"]}, {"role": "conjugate", "article_id": conj["id"]}]
+    changes = client.patch(f"/api/assay-sets/{aset['id']}", json={"items": items, "reason": "Neues Well"}).json()["changes"]
+    assert {c["role"] for c in changes} == {"well", "conjugate", "stop_solution"}
+
+    impact = client.post(f"/api/assay-sets/{aset['id']}/impact", json={"changes": changes}).json()
+    assert [(x["code"], sorted(x["roles"])) for x in impact] == [
+        ("S1", ["conjugate", "stop_solution", "well"]), ("S2", ["conjugate", "stop_solution", "well"]), ("S3", ["conjugate"]),
+    ]
+    assert impact[0]["conflicts"] == {"open_order_lines": 0, "assigned_units": 0.0, "consumed_units": 0.0}
+    assert impact[1]["conflicts"]["assigned_units"] == 2.0  # zugeordneter Bestand des alten Wells
+
+    url = f"/api/assay-sets/{aset['id']}/propagate"
+    body = {"changes": changes, "study_ids": [studies["S1"]], "reason": "Lieferant gewechselt"}
+    assert client.post(url, json=body, headers=user_headers).status_code == 403
+    r = client.post(url, json=body).json()
+    assert r["updated"] == ["S1"]
+
+    s1 = client.get(f"/api/studies/{studies['S1']}").json()
+    got = sorted((m["role"], m["article_id"], m["material_buffer_pct"]) for m in s1["materials"])
+    assert got == [("conjugate", conj["id"], 0), ("well", well_b["id"], 10)]  # Buffer des ersetzten Wells bleibt
+    assert s1["version"] == 3
+    versions = client.get(f"/api/studies/{studies['S1']}/versions").json()
+    assert versions[0]["reason"] == "Reagenzienkombination 70_L v2: Lieferant gewechselt"
+    s2 = client.get(f"/api/studies/{studies['S2']}").json()
+    assert {m["article_id"] for m in s2["materials"]} == {well_a["id"], stop["id"]}  # nicht ausgewählt
+    assert client.post(url, json=body).status_code == 422  # S1 ist nicht mehr betroffen
+
+    stale = [{**changes[0], "new_article_id": well_a["id"]}]
+    assert client.post(f"/api/assay-sets/{aset['id']}/impact", json={"changes": stale}).status_code == 422
+
+
+def test_test_change_proposal_and_material_warning(client, template, refs):
+    assay70, _ = refs
+    assay71 = client.post("/api/assays", json={"code": "71"}).json()
+    def art(no):
+        return client.post("/api/articles", json={"article_no": no, "name": no, "material_unit": "Flasche"}).json()
+    w70, w71, dev = art("W70"), art("W71"), art("DEV")
+    for code, assay, well in (("70_L", assay70, w70), ("71_L", assay71, w71)):
+        client.post("/api/assay-sets", json={
+            "code": code, "assay_id": assay["id"], "device_type": "Phadia 2.0",
+            "items": [{"role": "well", "article_id": well["id"]}, {"role": "development", "article_id": dev["id"]}],
+        })
+    s = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).json()
+    mats = [
+        {"article_id": w70["id"], "role": "well", "device_type": "Phadia 2.0"},
+        {"article_id": dev["id"], "role": "development", "device_type": "Phadia 2.0"},
+    ]
+    client.put(f"/api/studies/{s['id']}", json=full_update(s, refs, materials=mats))
+
+    # Vorschlag folgt dem noch nicht gespeicherten Test
+    url = f"/api/studies/{s['id']}/material-proposal"
+    assert [x["code"] for x in client.get(url).json()[0]["sets"]] == ["70_L"]
+    assert [x["code"] for x in client.get(url, params={"assay_id": assay71["id"], "device_types": "Phadia 2.0"}).json()[0]["sets"]] == ["71_L"]
+    assert client.get(f"/api/studies/{s['id']}").json()["warnings"] == []
+
+    # Test gewechselt, Reagenzien nicht: Hinweis nur für das Well des alten Tests, nicht für gemeinsame Reagenzien
+    changed = client.put(f"/api/studies/{s['id']}", json=full_update(s, refs, assay_id=assay71["id"], materials=mats)).json()
+    assert changed["warnings"] == [{"code": "material.other_assay", "ref": "W70 (Phadia 2.0)", "field": ""}]
+    assert not any(i["code"] == "material.other_assay" for i in changed["issues"])  # blockiert nichts
+
+    conflicts = client.post(f"/api/studies/{s['id']}/material-conflicts", json={"items": [{"device_type": "Phadia 2.0", "article_id": w70["id"]}]})
+    assert conflicts.json() == [{"device_type": "Phadia 2.0", "article_id": w70["id"], "conflicts": {"open_order_lines": 0, "assigned_units": 0.0, "consumed_units": 0.0}}]
+
+
+def test_stock_summary_can_be_filtered_by_study_group(client, template, refs):
+    assay, group = refs
+    other = client.post("/api/groups", json={"code": "STAB"}).json()
+    well = client.post("/api/articles", json={"article_no": "W", "name": "W", "material_unit": "Flasche"}).json()
+    mats = [{"article_id": well["id"], "role": "well", "device_type": "Phadia 2.0"}]
+    s = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).json()
+    client.put(f"/api/studies/{s['id']}", json=full_update(s, refs, materials=mats))
+    client.post(f"/api/studies/{s['id']}/status", json={"to": "design_done", "confirm": True})
+    lines = [{"article_id": well["id"], "lot_fr": lot, "expiry_date": "2030-01-01", "quantity": 2, "unit": "Flasche"} for lot in ("L1", "L2")]
+    client.post("/api/deliveries", json={"delivered_on": "2026-12-01", "lines": lines})
+    batch = next(b for b in client.get("/api/stock/batches").json() if "L1" in b["label"])
+    assign = {"batch_id": batch["id"], "study_id": s["id"], "plan_lot": "Lot 1", "device_type": "Phadia 2.0", "units": 1}
+    assert client.post("/api/stock/assign", json=assign).status_code == 201
+
+    summary = lambda **p: client.get("/api/stock/summary", params=p).json()["batches"]  # noqa: E731
+    assert (summary(), summary(group_id=group["id"]), summary(group_id=other["id"])) == (2, 1, 0)
+    assert client.get("/api/open-assignments", params={"group_id": other["id"]}).json()["kpis"]["open_rows"] == 0

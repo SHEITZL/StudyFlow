@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Article, Material, MaterialProposal } from "../api";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
+import TestChangePanel from "./TestChangePanel";
 
 const ROLES = [
   "well", "calibrator_well", "calibrator", "curve_control", "conjugate", "development", "stop_solution",
@@ -15,6 +16,10 @@ const DEAD_UNITS = ["", "µl", "mL", "Bestimmung"];
 interface Props {
   studyId: number;
   assayId: number | null;
+  // Gespeicherter Test und Codes für den Hinweis nach einem Testwechsel
+  savedAssayId: number | null;
+  assayCodes: Record<number, string>;
+  foreignMaterials: boolean;
   materials: Material[];
   deviceTypes: string[];
   planLots: string[];
@@ -22,7 +27,7 @@ interface Props {
   onChange: (m: Material[]) => void;
 }
 
-const blank = (article_id: number, role: string, device_type: string, extra: Partial<Material> = {}): Material => ({
+export const blankMaterial = (article_id: number, role: string, device_type: string, extra: Partial<Material> = {}): Material => ({
   article_id,
   role,
   device_type,
@@ -39,11 +44,22 @@ const blank = (article_id: number, role: string, device_type: string, extra: Par
   lot_binding: {},
   ...extra,
 });
+const blank = blankMaterial;
 
-export default function MaterialsSection({ studyId, assayId, materials, deviceTypes, planLots, readOnly, onChange }: Props) {
+export default function MaterialsSection({
+  studyId, assayId, savedAssayId, assayCodes, foreignMaterials, materials, deviceTypes, planLots, readOnly, onChange,
+}: Props) {
   const { t, tr } = useI18n();
   const articles = useFetch<Article[]>("/articles?limit=2000");
-  const proposals = useFetch<MaterialProposal[]>(readOnly || !assayId ? null : `/studies/${studyId}/material-proposal`);
+  const proposals = useFetch<MaterialProposal[]>(
+    readOnly || !assayId
+      ? null
+      : `/studies/${studyId}/material-proposal?assay_id=${assayId}&device_types=${encodeURIComponent(deviceTypes.join(","))}`,
+  );
+  const [switching, setSwitching] = useState(false);
+  const [switchedTo, setSwitchedTo] = useState<number | null>(null);
+  const testChanged = !readOnly && !!assayId && materials.length > 0 && switchedTo !== assayId
+    && (assayId !== savedAssayId || foreignMaterials);
   const [articleNo, setArticleNo] = useState("");
   const [chosenSet, setChosenSet] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +88,24 @@ export default function MaterialsSection({ studyId, assayId, materials, deviceTy
   return (
     <section className="card">
       <h2>{t("material.title")}</h2>
+
+      {testChanged && !switching && (
+        <p className="warn">
+          {assayId !== savedAssayId
+            ? `${t("tc.banner")} (${savedAssayId ? assayCodes[savedAssayId] : "–"} → ${assayCodes[assayId!]}). ${t("tc.bannerText")}`
+            : t("tc.bannerWarn")}{" "}
+          <button onClick={() => setSwitching(true)}>{t("tc.open")}</button>
+        </p>
+      )}
+      {switching && assayId && (
+        <TestChangePanel
+          studyId={studyId} assayId={assayId} assayCode={assayCodes[assayId] ?? ""}
+          fromCode={savedAssayId && savedAssayId !== assayId ? assayCodes[savedAssayId] ?? "" : ""}
+          materials={materials} runDevices={deviceTypes}
+          onApply={(next) => { onChange(next); setSwitching(false); setSwitchedTo(assayId); }}
+          onClose={() => setSwitching(false)}
+        />
+      )}
 
       {!readOnly && assayId && proposals.data && (
         <div className="toolbar">

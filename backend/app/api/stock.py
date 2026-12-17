@@ -285,10 +285,12 @@ class BatchFilter:
         unit: str | None = None,
         expiry_from: date | None = None,
         expiry_to: date | None = None,
+        group_id: int | None = None,
     ):
         self.q, self.article_id, self.status = q, article_id, status
         self.study_id, self.expiry_within, self.location = study_id, expiry_within, location
         self.category, self.unit, self.expiry_from, self.expiry_to = category, unit, expiry_from, expiry_to
+        self.group_id = group_id
 
 
 def _filtered_batches(db: Session, f: BatchFilter) -> list[dict]:
@@ -323,6 +325,10 @@ def _filtered_batches(db: Session, f: BatchFilter) -> list[dict]:
     rows = _batches_out(db, batches, today)
     if f.study_id is not None:
         rows = [r for r in rows if any(a["study_id"] == f.study_id for a in r["assignments"])]
+    if f.group_id is not None:
+        # Freier Bestand gehört keiner Gruppe; gezählt werden Chargen mit Zuordnung zu Studien der Gruppe
+        group_studies = set(db.scalars(select(Study.id).where(Study.group_id == f.group_id)))
+        rows = [r for r in rows if any(a["study_id"] in group_studies for a in r["assignments"])]
     if f.expiry_within is not None:
         rows = [r for r in rows if not r["expired"] and r["days_to_expiry"] <= f.expiry_within]
     if f.status == "expired":

@@ -43,6 +43,41 @@ SQLite; das Schema verwaltet Alembic (`backend/migrations`) und wird beim Start 
 Neue Migration nach Modelländerung: `cd backend && ..\venv\Scripts\python -c "from alembic import command; from app.migrate import alembic_config; from app.config import get_settings; command.revision(alembic_config(get_settings().resolved_database_url), message='...', autogenerate=True)"`
 (gegen eine auf dem aktuellen Stand migrierte Datenbank ausführen).
 
+## Studien-ID
+
+Das System vergibt die Studien-ID beim Anlegen und Kopieren als `<Vorlagenkürzel>-<Testkürzel>-<Nr.>` (z. B.
+`PREC-Acp-001`); die Nummer läuft je Kombination aus Vorlage und Test und wird nie wiederverwendet. Das Kürzel wird je
+Vorlage im Vorlagen-Editor gepflegt. Admins/Superuser dürfen beim Anlegen oder Kopieren eine eigene ID vergeben.
+
+## Studiengruppen
+
+Jeder Benutzer kann eine Standardgruppe haben (Pflege durch Admins in der Benutzerverwaltung, RM-52). Sie ist beim
+Anlegen einer Studie vorausgewählt und filtert Übersicht und Studienliste vor; in der Übersicht lässt sich die Gruppe
+wechseln (`/dashboard?group=<id>` bzw. `?group=all`). Bestand und offene Importzuordnungen zählen bei Gruppenfilter nur
+Einträge mit Bezug zu Studien der Gruppe.
+
+## Run-Eingabe
+
+Run-Zeilen lassen sich kopieren (neue Run-ID, sonst gleiche Werte). Der Gerätetyp wird aus den Gerätetypen der aktiven
+Reagenzienkombinationen gewählt (`GET /api/device-types`), damit die Bedarfsberechnung passende Reagenzien findet.
+Neue Zeilen werden mit den Run-Standardwerten der Vorlage vorbelegt (Standard: 12 Kalibrierpunkte, 2 Replikate je
+Punkt, 2 Replikate je Curve Control); bestehende Zeilen bleiben unverändert. Spaltenköpfe erklären ihre Felder beim
+Darüberfahren.
+
+## Reagenzienkombinationen
+
+Alle Benutzer können die Kombinationen durchsuchen (Set, Test, Artikelnummer, Artikelname) und nach Test, Gerätetyp,
+Rolle und Status filtern. Admins/Superuser (RM-17) bearbeiten sie mit Pflichtbegründung; jede Änderung erhöht die
+Version. Studien enthalten eine Kopie der Reagenzien: Die Änderung wirkt sofort auf neue Materialvorschläge, laufende
+Studien (Entwurf bis Durchführung) übernehmen sie nur nach ausdrücklicher Auswahl im Dialog „Betroffene laufende
+Studien“ (neue Designversion mit Begründung). Bestellungen, Bestand und Verbrauch des alten Artikels bleiben
+unverändert und werden dort als Hinweis angezeigt.
+
+Der Reagenzienvorschlag einer Studie folgt dem Test im Formular, auch vor dem Speichern. Nach einem Testwechsel (z. B.
+in einer kopierten Studie) stellt „Auf neuen Test umstellen“ die Reagenzien je Gerätetyp und Rolle auf eine
+Kombination des neuen Tests um (Vorschau: ersetzen / hinzufügen / entfernen; manuell ergänzte Reagenzien bleiben).
+Reagenzien aus Kombinationen eines anderen Tests erscheinen als nicht blockierender Hinweis der Studie.
+
 ## Bestellformular
 
 Das verbindliche Formular GEFO0802 ist ein Firmendokument und liegt nicht im Repo. Die `.xls`-Vorlage kommt nach

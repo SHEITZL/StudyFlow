@@ -63,9 +63,28 @@ def test_assay_set_with_items_and_replacement(client):
     assert s["assay_code"] == "70"
     assert {(i["role"], i["article_no"]) for i in s["items"]} == {("well", "16-6611-01"), ("stop_solution", "34-2337-11")}
 
-    r = client.patch(f"/api/assay-sets/{s['id']}", json={"items": [{"role": "well", "article_id": well["id"]}]})
+    r = client.patch(f"/api/assay-sets/{s['id']}", json={"items": [{"role": "well", "article_id": well["id"]}], "reason": "Stop entfällt"})
     assert [i["role"] for i in r.json()["items"]] == ["well"]
+    assert r.json()["version"] == 2
+    assert r.json()["changes"] == [{"role": "stop_solution", "old_article_id": stop["id"], "new_article_id": None}]
+    assert client.patch(f"/api/assay-sets/{s['id']}", json={"active": False}).status_code == 422  # Begründung fehlt
     assert client.post("/api/assay-sets", json=body).status_code == 409
+
+
+def test_replacing_an_article_copies_its_consumption_rules(client, user_headers):
+    assay = client.post("/api/assays", json={"code": "70"}).json()
+    old, new = _article(client, article_no="A-1"), _article(client, article_no="A-2")
+    rule = {"assay_id": assay["id"], "device_type": "Phadia 2.0", "article_id": old["id"], "amount_per_determination": 2}
+    for det in ("sample", "calibrator"):
+        assert client.post("/api/consumption-rules", json={**rule, "determination_type": det}).status_code == 201
+    s = client.post("/api/assay-sets", json={
+        "code": "70_L", "assay_id": assay["id"], "device_type": "Phadia 2.0", "items": [{"role": "conjugate", "article_id": old["id"]}],
+    }).json()
+    patch = {"items": [{"role": "conjugate", "article_id": new["id"]}], "reason": "Neuer Artikel"}
+    assert client.patch(f"/api/assay-sets/{s['id']}", json=patch, headers=user_headers).status_code == 403
+    assert client.patch(f"/api/assay-sets/{s['id']}", json=patch).status_code == 200
+    copied = client.get("/api/consumption-rules", params={"article_id": new["id"]}).json()
+    assert sorted((r["determination_type"], r["amount_per_determination"]) for r in copied) == [("calibrator", 2), ("sample", 2)]
 
 
 def test_assay_set_rejects_duplicate_roles_and_unknown_articles(client):
@@ -106,3 +125,16 @@ def test_rule_requires_known_assay_and_article(client):
         json={"assay_id": 1, "device_type": "x", "article_id": 1, "determination_type": "sample", "amount_per_determination": 1},
     )
     assert r.status_code == 404
+
+
+def test_device_types_come_from_active_assay_sets(client, user_headers):
+    a70, a71 = (client.post("/api/assays", json={"code": c}).json() for c in ("70", "71"))
+    for code, assay, device, active in [
+        ("70_L", a70, "Phadia 2.0", True), ("71_L", a71, "Phadia 2.0", True),
+        ("70", a70, "Phadia 1.0", True), ("71_X", a71, "Phadia 3.0", False),
+    ]:
+        client.post("/api/assay-sets", json={"code": code, "assay_id": assay["id"], "device_type": device, "active": active})
+    assert client.get("/api/device-types", headers=user_headers).json() == [
+        {"device_type": "Phadia 1.0", "assay_ids": [a70["id"]]},
+        {"device_type": "Phadia 2.0", "assay_ids": sorted([a70["id"], a71["id"]])},
+    ]

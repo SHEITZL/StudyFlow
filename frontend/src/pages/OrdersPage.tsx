@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Group, OrderKpis, OrderListItem } from "../api";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
@@ -10,7 +10,12 @@ type Filters = typeof NO_FILTER;
 export default function OrdersPage() {
   const { t, tr } = useI18n();
   const nav = useNavigate();
-  const [filters, setFilters] = useState<Filters>(NO_FILTER);
+  const [search] = useSearchParams();
+  // Gruppenfilter aus der Übersicht übernehmen (?group=…)
+  const [filters, setFilters] = useState<Filters>(() => {
+    const g = search.get("group");
+    return { ...NO_FILTER, group_id: g && g !== "all" ? g : "" };
+  });
   const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch });
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => v && params.set(k, v));

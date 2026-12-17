@@ -68,13 +68,17 @@ def _item(kind, import_id, filename, uploaded_at, uploaded_by, row_id, ref, run_
 
 def collect(
     db: Session, *, kind: str | None = None, missing: str | None = None, study_id: int | None = None, q: str | None = None,
-    date_from: date | None = None, date_to: date | None = None,
+    date_from: date | None = None, date_to: date | None = None, group_id: int | None = None,
 ) -> dict:
     items = (_delivery_items(db) if kind in (None, "delivery") else []) + (_result_items(db) if kind in (None, "result") else [])
     if missing:
         items = [i for i in items if missing in i["missing"] or (missing == "none" and i["ready"])]
     if study_id is not None:
         items = [i for i in items if i["study_id"] == study_id]
+    if group_id is not None:
+        # Zeilen ohne Studienbezug (z. B. Lieferformular-Importe) gehören keiner Gruppe
+        group_studies = set(db.scalars(select(Study.id).where(Study.group_id == group_id)))
+        items = [i for i in items if i["study_id"] in group_studies]
     if date_from:
         items = [i for i in items if i["uploaded_at"].date() >= date_from]
     if date_to:

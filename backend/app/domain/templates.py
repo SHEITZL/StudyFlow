@@ -1,5 +1,8 @@
 """Standardparameter neuer Vorlagen; ihre Rechenwirkung wird in der Bedarfsberechnung gelesen."""
 
+# Vorbelegung neuer Run-Zeilen; Anzahl Kurven und Curve Controls bleiben bewusst leer (je Studie verschieden)
+STANDARD_RUN_DEFAULTS: dict[str, int] = {"calib_points": 12, "calib_replicates": 2, "cc_replicates": 2}
+
 STANDARD_PARAMETERS: list[dict] = [
     {
         "key": "general_buffer_pct",

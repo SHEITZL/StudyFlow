@@ -8,7 +8,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.auth.deps import require
 from app.db import get_db
-from app.domain.design import coerce_param
+from app.domain.demand import ROUND_TO, SCOPES
+from app.domain.design import REQUIRED_INT_RUN_FIELDS, coerce_param
+from app.domain.study_code import suggest_prefix
+from app.domain.templates import STANDARD_RUN_DEFAULTS
 from app.models.study import ParamEffect, ParamType, StartCondition, StudyTemplate, TemplateParameter
 from app.models.user import User
 from app.services import audit
@@ -22,6 +25,12 @@ _EFFECT_TYPES = {
     ParamEffect.SAMPLE_DILUENT_UL: ParamType.DECIMAL,
     ParamEffect.ROUNDING_LEVEL: ParamType.CHOICE,
     ParamEffect.ROUND_TO: ParamType.CHOICE,
+}
+
+# Auswahlwerte, die die Bedarfsberechnung für diese Wirkungen versteht
+_EFFECT_CHOICES = {
+    ParamEffect.ROUNDING_LEVEL: SCOPES,
+    ParamEffect.ROUND_TO: ROUND_TO,
 }
 
 
@@ -39,6 +48,8 @@ class ParamIO(BaseModel):
 
 class TemplateIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    id_prefix: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{0,12}$")] = ""
+    run_defaults: dict[str, Annotated[int, Field(ge=0, le=1_000_000)]] = Field(default_factory=lambda: dict(STANDARD_RUN_DEFAULTS))
     description: str = ""
     start_condition: StartCondition = StartCondition.FULL
     active: bool = True
@@ -50,6 +61,8 @@ class TemplateOut(BaseModel):
 
     id: int
     name: str
+    id_prefix: str
+    run_defaults: dict[str, int]
     description: str
     start_condition: str
     version: int
@@ -70,6 +83,14 @@ def validate_parameters(params: list[ParamIO]) -> None:
             errors.append(f"{p.key}: Auswahlwerte fehlen")
         if p.datatype is not ParamType.CHOICE and p.choices:
             errors.append(f"{p.key}: Auswahlwerte nur beim Typ choice")
+        if p.choices:
+            if any(not c.strip() for c in p.choices):
+                errors.append(f"{p.key}: leere Auswahlwerte")
+            if len(set(p.choices)) != len(p.choices):
+                errors.append(f"{p.key}: doppelte Auswahlwerte")
+            allowed = _EFFECT_CHOICES.get(p.effect)
+            if allowed is not None and (invalid := [c for c in p.choices if c not in allowed]):
+                errors.append(f"{p.key}: Auswahlwerte {', '.join(invalid)} sind für {p.effect.value} nicht erlaubt")
         needed = _EFFECT_TYPES.get(p.effect)
         if needed and p.datatype is not needed:
             errors.append(f"{p.key}: Rechenwirkung {p.effect.value} erfordert den Typ {needed.value}")
@@ -115,6 +136,26 @@ def _load(db: Session, template_id: int) -> StudyTemplate:
     return t
 
 
+def _check_run_defaults(defaults: dict[str, int]) -> None:
+    unknown = sorted(set(defaults) - set(REQUIRED_INT_RUN_FIELDS))
+    if unknown:
+        raise HTTPException(422, f"Unbekannte Run-Felder für Standardwerte: {', '.join(unknown)}")
+
+
+def _check_prefix(db: Session, prefix: str, template_id: int | None = None) -> None:
+    if not prefix:
+        return
+    clash = db.scalar(select(StudyTemplate.name).where(StudyTemplate.id_prefix == prefix, StudyTemplate.id != (template_id or 0)))
+    if clash:
+        raise HTTPException(409, f"ID-Kürzel {prefix} wird bereits von der Vorlage {clash} verwendet")
+
+
+@router.get("/suggest-prefix")
+def suggest_prefix_for(name: str, db: Session = Depends(get_db), _: User = Depends(require("RM-01"))):
+    taken = set(db.scalars(select(StudyTemplate.id_prefix).where(StudyTemplate.id_prefix != "")))
+    return {"id_prefix": suggest_prefix(name, taken)}
+
+
 @router.get("", response_model=list[TemplateOut])
 def list_templates(include_inactive: bool = False, db: Session = Depends(get_db), _: User = Depends(require("RM-01"))):
     stmt = select(StudyTemplate).order_by(StudyTemplate.name).options(selectinload(StudyTemplate.parameters))
@@ -131,8 +172,12 @@ def get_template(template_id: int, db: Session = Depends(get_db), _: User = Depe
 @router.post("", response_model=TemplateOut, status_code=201)
 def create_template(body: TemplateIn, db: Session = Depends(get_db), actor: User = Depends(require("RM-02"))):
     validate_parameters(body.parameters)
+    _check_run_defaults(body.run_defaults)
+    _check_prefix(db, body.id_prefix)
     t = StudyTemplate(
         name=body.name,
+        id_prefix=body.id_prefix,
+        run_defaults=body.run_defaults,
         description=body.description,
         start_condition=body.start_condition.value,
         active=body.active,
@@ -156,8 +201,12 @@ def update_template(
 ):
     validate_parameters(body.parameters)
     t = _load(db, template_id)
+    _check_run_defaults(body.run_defaults)
+    _check_prefix(db, body.id_prefix, t.id)
     old = snapshot_of(t)
     t.name = body.name
+    t.id_prefix = body.id_prefix
+    t.run_defaults = body.run_defaults
     t.description = body.description
     t.start_condition = body.start_condition.value
     t.active = body.active

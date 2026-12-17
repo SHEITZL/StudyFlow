@@ -27,10 +27,12 @@ def env(client):
 
 def make_study(client, env, code="S1", headers=None, complete=True, **extra):
     h = headers or {}
+    # Eigene IDs vergibt nur der Admin; er setzt den auftretenden Benutzer als Study Owner
+    if "X-Dev-User" in h:
+        extra.setdefault("owner", h["X-Dev-User"])
     s = client.post(
         "/api/studies",
         json={"code": code, "template_id": env["template"]["id"], "assay_id": env["assay"]["id"], "group_id": env["group"]["id"], **extra},
-        headers=h,
     ).json()
     if complete:
         body = dict(

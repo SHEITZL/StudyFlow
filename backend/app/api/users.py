@@ -7,6 +7,7 @@ from app.auth.deps import actor_of, current_user, require
 from app.auth.permissions import matrix_for
 from app.db import get_db
 from app.models.audit import AuditLog
+from app.models.masterdata import StudyGroup
 from app.models.user import Role, User, normalize_username
 from app.services import audit
 
@@ -21,6 +22,7 @@ class UserOut(BaseModel):
     display_name: str
     role: str
     active: bool
+    group_id: int | None = None
 
 
 class UserIn(BaseModel):
@@ -28,12 +30,20 @@ class UserIn(BaseModel):
     display_name: str = ""
     role: Role = Role.USER
     active: bool = True
+    group_id: int | None = None
 
 
 class UserPatch(BaseModel):
     display_name: str | None = None
     role: Role | None = None
     active: bool | None = None
+    # None setzt die Standardgruppe zur?ck; nicht ?bergeben = unver?ndert
+    group_id: int | None = None
+
+
+def _check_group(db: Session, group_id: int | None) -> None:
+    if group_id is not None and db.get(StudyGroup, group_id) is None:
+        raise HTTPException(422, "Studiengruppe nicht gefunden")
 
 
 class MeOut(BaseModel):
@@ -58,11 +68,13 @@ def create_user(body: UserIn, db: Session = Depends(get_db), actor: User = Depen
         raise HTTPException(422, "Benutzername fehlt")
     if db.scalar(select(User).where(User.username == username)):
         raise HTTPException(409, "Benutzer existiert bereits")
+    _check_group(db, body.group_id)
     user = User(
         username=username,
         display_name=body.display_name,
         role=body.role.value,
         active=body.active,
+        group_id=body.group_id,
         created_by=actor.username,
     )
     db.add(user)
@@ -87,6 +99,9 @@ def update_user(
     demoting = changes.get("role") == Role.USER.value or changes.get("active") is False
     if demoting and user.role in _PRIVILEGED and user.active and _active_privileged(db) <= 1:
         raise HTTPException(409, "Der letzte aktive Administrator kann nicht herabgestuft oder deaktiviert werden")
+    if "group_id" in changes:
+        _check_group(db, changes["group_id"])
+        user.group_id = changes.pop("group_id")
     for key, value in changes.items():
         if value is not None:
             setattr(user, key, value)

@@ -45,10 +45,11 @@ def env(client):
 
 def make_study(client, env, code="S1", runs=None, status="design_done", headers=None, start="2027-03-01", materials=True):
     h = headers or {}
+    # Eigene IDs vergibt nur der Admin; er setzt den auftretenden Benutzer als Study Owner
+    owner = {"owner": h["X-Dev-User"]} if "X-Dev-User" in h else {}
     s = client.post(
         "/api/studies",
-        json={"code": code, "template_id": env["template"]["id"], "assay_id": env["assay"]["id"], "group_id": env["group"]["id"]},
-        headers=h,
+        json={"code": code, "template_id": env["template"]["id"], "assay_id": env["assay"]["id"], "group_id": env["group"]["id"], **owner},
     ).json()
     mats = [{"article_id": env["conj"]["id"], "role": "conjugate", "device_type": "Phadia 2.0"}] if materials else []
     body = dict(
