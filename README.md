@@ -15,6 +15,20 @@ Studie, Run und Charge, Dublettenschutz, Korrektur durch Gegenbuchung) ist umges
 Bestellungen/Lieferungen, Materialbestand, gemeinsame Liste offener Importzuordnungen und eine Übersicht) sind
 vorhanden. SAP-Datumsabfrage und Fortschritt je Run folgen.
 
+## Navigation
+
+**Übersicht**, **Studien** und **Bestellungen** sind direkt in der einzeiligen Kopfzeile erreichbar.
+
+| Menü | Inhalt |
+|---|---|
+| **Material** | Wareneingang, Bestand, Verbrauch buchen und Offene Zuordnungen |
+| **Stammdaten** | Vorlagen, Artikel und Reagenzienkombinationen |
+| **Verwaltung** | Benutzer und Protokoll, je nach Berechtigung |
+| **Profil** | Benutzername, Rolle und Sprachwahl |
+
+Der Eintrag für die aktuelle Seite ist hervorgehoben. Auf schmalen Fenstern bündelt **Menü** die Direktlinks und
+dieselben Gruppen. **Feedback** bleibt auf der rechten Seite der Kopfzeile direkt erreichbar.
+
 ## Aufbau
 
 - `backend/` FastAPI, SQLAlchemy, SQLite (Datei in `APP_DATA_DIR`)
@@ -53,7 +67,7 @@ Vorlage im Vorlagen-Editor gepflegt. Admins/Superuser dürfen beim Anlegen oder 
 
 ## Studienliste und Archiv
 
-Jeder Benutzer kann eine Standardgruppe haben (Pflege durch Admins in der Benutzerverwaltung, RM-52). Sie ist beim
+Jeder Benutzer kann eine Standardgruppe haben (Pflege unter **Verwaltung → Benutzer**, RM-52). Sie ist beim
 Anlegen einer Studie vorausgewählt und filtert Übersicht und Studienliste vor; in der Übersicht lässt sich die Gruppe
 wechseln (`/dashboard?group=<id>` bzw. `?group=all`). Bestand und offene Importzuordnungen zählen bei Gruppenfilter nur
 Einträge mit Bezug zu Studien der Gruppe.
@@ -89,7 +103,7 @@ solange das Studiendesign bearbeitet werden darf.
 
 ## Artikel anlegen
 
-Unter **Artikel → Neu** steht neben den folgenden elf Feldern ein ⓘ mit einer Beschreibung beim Darüberfahren:
+Unter **Stammdaten → Artikel → Neu** steht neben den folgenden elf Feldern ein ⓘ mit einer Beschreibung beim Darüberfahren:
 
 - **Artikeldaten:** Artikelnummer, Name, Kategorie und Plattform.
 - **Einheiten und Lieferzeit:** Materialeinheit, Bestimmungen je Einheit, Einheiten je Kit und Lieferzeit (Tage).
@@ -125,7 +139,7 @@ Layout zur erwarteten Formularversion passt.
 
 ## Wareneingang und Teilmengen
 
-1. Öffne **Wareneingang → Wareneingang buchen**. Wähle den Artikel und erfasse Charge, Einheit und die tatsächlich
+1. Öffne **Material → Wareneingang → Wareneingang buchen**. Wähle den Artikel und erfasse Charge, Einheit und die tatsächlich
    gelieferte Gesamtmenge.
 2. Unter **Zuordnung zu offenen Bestellpositionen** stehen die Bestellnummer, Studien-ID und offene Menge je
    Position. Trage in **Menge** ein, wie viel auf die jeweilige Position gebucht werden soll. Bei zehn gelieferten
@@ -142,7 +156,7 @@ kannst du die Menge zunächst als freien Bestand buchen und anschließend für d
 ## Lieferformular importieren
 
 Das Excel-Lieferformular wird für offene Positionen versendeter Bestellungen erzeugt. Der Operator ergänzt die
-tatsächlichen Lieferdaten und öffnet die Datei unter **Wareneingang → Ausgefülltes Lieferformular prüfen**.
+tatsächlichen Lieferdaten und öffnet die Datei unter **Material → Wareneingang → Ausgefülltes Lieferformular prüfen**.
 Formular- und Positionsnummer stellen den Bezug zur Bestellung her. In der Vorschau lassen sich Angaben und
 Zuordnungen prüfen. Admins und Superuser können die Teilmengen im Abschnitt **Zuordnung zu offenen
 Bestellpositionen** bestätigen.
@@ -162,12 +176,12 @@ der Zeile. Die Auswahl berücksichtigt Chargenbindung und Verfall. Der Vorschlag
 Nach dem Bestätigen aktualisiert StudyFlow **Zugeordnet**, **Fehlt** und die Startbereitschaft. Offene Liefermengen
 zählen zur Bestandsdeckung, sobald sie geliefert, gebucht und der Studie zugeordnet sind.
 
-Alternativ kannst du im Menü **Bestand** eine freie Charge öffnen und dort Studie, Plan-Lot, Gerätetyp und Menge
+Alternativ kannst du unter **Material → Bestand** eine freie Charge öffnen und dort Studie, Plan-Lot, Gerätetyp und Menge
 für die Reservierung angeben.
 
 ## Verbrauch buchen
 
-Unter **Verbrauch buchen** wird die UniCAP-Ergebnisdatei geladen. StudyFlow wertet die Einzelbestimmungen aus
+Unter **Material → Verbrauch buchen** wird die UniCAP-Ergebnisdatei geladen. StudyFlow wertet die Einzelbestimmungen aus
 `[RESULTS]` bis vor `[MEAN]` aus und prüft Test, Studie, Run, Charge, Verbrauchsregel und verfügbaren Bestand.
 Die Datei wird beim Hochladen als Import gespeichert. Verbrauch entsteht erst durch die Buchung.
 
@@ -178,7 +192,23 @@ Zeilen, etwa **12 Zeilen ignorieren**. Nach der Aktion aktualisiert sich die Tab
 
 Ignorierte Zeilen bleiben im Import nachvollziehbar und lassen sich über **Wieder öffnen** erneut bearbeiten.
 Bei bereits gebuchten Zeilen öffnet **Verbrauch zurückbuchen** die Zeile per Gegenbuchung zur Korrektur.
-**Offene Zuordnungen** bündelt offene Zeilen beider Importe und führt zur Bearbeitung in den jeweiligen Importdialog.
+**Material → Offene Zuordnungen** bündelt offene Zeilen beider Importe und führt zur Bearbeitung in den jeweiligen Importdialog.
+
+## Feedback geben
+
+Ein Klick auf **Feedback** in der Kopfzeile öffnet ein Formular über der aktuellen Seite. Ungespeicherte Eingaben
+auf dieser Seite bleiben beim Öffnen und Schließen des Formulars erhalten. Wähle **Fehler**,
+**Verbesserungsvorschlag** oder **Frage** und beschreibe dein Anliegen. Der aktuelle Bereich ist vorausgefüllt.
+Eine Studien-ID oder Bestellnummer kannst du bei Bedarf ergänzen.
+
+Screenshots lassen sich mit **Strg+V**, per Drag-and-drop oder über **Bild hinzufügen** direkt zwischen
+Textabschnitte setzen. Bis zu drei PNG- oder JPEG-Bilder mit jeweils bis zu 5 MB sind möglich.
+Die Vorschau lässt sich vor dem Absenden entfernen. Erst beim Absenden werden Text und Bilder zusammen gespeichert.
+
+Die Bestätigung enthält eine Referenz wie `FB-0001`. Über **Feedback → Meine Rückmeldungen** findest du deine Einträge,
+ihren Status und die Antworten. Admins können **Alle Rückmeldungen** anzeigen, nach Kategorie und Status filtern,
+kommentieren und den Status auf **Neu**, **In Prüfung**, **Geplant** oder **Erledigt** stellen. Die Bilder sind
+für die Person sichtbar, die das Feedback abgegeben hat, sowie für Admins.
 
 ## Umgebungsvariablen
 
