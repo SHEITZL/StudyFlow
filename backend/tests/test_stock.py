@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal as D
 
@@ -308,6 +309,67 @@ def test_studies_can_be_filtered_by_material_status_and_start_readiness(client, 
 
 
 # --- Verwendbarkeit, Verfall, Lotbindung -----------------------------------------------------------
+
+
+def test_study_reservation_suggests_usable_stock_and_updates_coverage(client, env):  # noqa: F811
+    today = date.today()
+    study = make_study(client, env, start=(today + timedelta(days=14)).isoformat())
+    order = create(client, [study["id"]]).json()
+    order_id, order_line_id = order["id"], order["lines"][0]["id"]
+    assert client.patch(f"/api/orders/{order_id}/lines/{order_line_id}", json={"manual_quantity": 2}).status_code == 200
+    send(client, order_id)
+    for lot, qty, expires_in in [("FR-LATE", 3, 60), ("FR-EARLY", 4, 20), ("FR-SHORT", 10, 7)]:
+        assert deliver(client, env, quantity=qty, lot=lot, expiry=(today + timedelta(days=expires_in)).isoformat()).status_code == 201
+    path = f"/api/stock/studies/{study['id']}/reservations"
+    initial = client.get(path).json()[0]
+    assert (initial["missing_units"], initial["open_order_units"], initial["uncovered_after_orders"], initial["free_units"]) == (6, 2, 4, 7)
+    assert [(b["label"], b["locations"]) for b in initial["batches"]] == [("FR-EARLY", ["K1"]), ("FR-LATE", ["K1"])]
+    request = {
+        "article_id": initial["article_id"], "plan_lot": initial["plan_lot"], "device_type": initial["device_type"],
+        "batch_id": initial["batches"][0]["id"], "units": 4,
+    }
+    assert client.post(path, json={**request, "batch_id": batch_of(client, "FR-SHORT")["id"]}).json()["detail"]["code"] == "expired"
+    accepted = client.post(path, json=request)
+    assert accepted.status_code == 201, accepted.text
+    remaining = get_study(client, study["id"])
+    line = remaining["readiness"]["lines"][0]
+    assert (line["assigned_units"], line["missing_units"], line["open_order_units"], remaining["start_ready"]) == (4, 2, 2, False)
+    assert client.get(path).json()[0]["uncovered_after_orders"] == 0
+    late = {**request, "batch_id": initial["batches"][1]["id"]}
+    assert client.post(path, json={**late, "units": 3}).json()["detail"]["code"] == "reservation_exceeds_need"
+    assert client.post(path, json={**late, "units": 2}).status_code == 201
+    assert client.get(path).json() == []
+    assert get_study(client, study["id"])["start_ready"]
+    assert client.get(f"/api/orders/{order_id}").json()["lines"][0]["open_quantity"] == 2
+    assert batch_of(client, "FR-EARLY")["physical"] == 4
+
+
+def test_study_reservation_respects_lot_binding_and_serializes_competing_requests(client, env):  # noqa: F811
+    a = make_study(client, env, "RES-A")
+    b = make_study(client, env, "RES-B")
+    material = {
+        "article_id": env["conj"]["id"], "role": "conjugate", "device_type": "Phadia 2.0",
+        "lot_binding": {"Lot 1": "FR-BOUND"},
+    }
+    for s in (a, b):
+        put_design(client, env, s, materials=[material])
+    assert deliver(client, env, quantity=1, lot="FR-BOUND").status_code == 201
+    assert deliver(client, env, quantity=6, lot="FR-OTHER").status_code == 201
+    paths = [f"/api/stock/studies/{s['id']}/reservations" for s in (a, b)]
+    options = client.get(paths[0]).json()[0]
+    assert [batch["label"] for batch in options["batches"]] == ["FR-BOUND"]
+    request = {
+        "article_id": options["article_id"], "plan_lot": options["plan_lot"], "device_type": options["device_type"],
+        "batch_id": options["batches"][0]["id"], "units": 1,
+    }
+    wrong = client.post(paths[0], json={**request, "batch_id": batch_of(client, "FR-OTHER")["id"]})
+    assert wrong.json()["detail"]["code"] == "lot_binding"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda url: client.post(url, json=request), paths))
+    assert sorted(result.status_code for result in results) == [201, 422]
+    rejected = next(result for result in results if result.status_code == 422)
+    assert rejected.json()["detail"]["code"] == "insufficient_free"
+    assert batch_of(client, "FR-BOUND")["free"] == 0
 
 
 def test_expired_stock_cannot_be_assigned_and_does_not_count(client, env):  # noqa: F811

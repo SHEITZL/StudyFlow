@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError, send, type ImportDetail, type ImportRow, type ImportSummary, type OrderListItem } from "../api";
+import { api, ApiError, send, type ImportData, type ImportDetail, type ImportRow, type ImportSummary, type OrderListItem } from "../api";
 import { useCan } from "../auth";
 import { useI18n, type MessageKey } from "../i18n";
 import { useFetch } from "../useFetch";
 
 type Explain = (key: string) => string;
+type ImportMessage = { text: string; importId?: number };
+type Preview = Pick<ImportDetail, "filename" | "form_no" | "items">;
+type RowPatch = {
+  data?: ImportData;
+  allocations?: { order_line_id: number; quantity: number }[];
+  ignore?: boolean;
+};
 
 const FIELDS: { key: keyof ImportRow["data"]; label: MessageKey; wide?: boolean }[] = [
   { key: "lot_fr", label: "delivery.lotFr" },
@@ -59,7 +66,7 @@ async function failure(res: Response, tr: Explain): Promise<{ text: string; impo
 // --- Formular erzeugen, Datei hochladen, Importliste ------------------------------------------------------
 
 
-export function ImportPanel() {
+export function ImportPanel({ onPreview }: { onPreview: (file: File) => void }) {
   const { t, tr } = useI18n();
   const nav = useNavigate();
   const canBook = useCan("RM-33");
@@ -67,7 +74,7 @@ export function ImportPanel() {
   const [onlyOpen, setOnlyOpen] = useState(true);
   const imports = useFetch<ImportSummary[]>(`/delivery-imports?open_only=${onlyOpen}`);
   const [selected, setSelected] = useState<number[]>([]);
-  const [message, setMessage] = useState<{ text: string; importId?: number } | null>(null);
+  const [message, setMessage] = useState<ImportMessage | null>(null);
   const withOpen = (orders.data ?? []).filter((o) => o.open_lines > 0);
 
   async function download() {
@@ -83,13 +90,6 @@ export function ImportPanel() {
     a.download = name;
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  async function upload(file: File) {
-    setMessage(null);
-    const res = await fetch(`/api/delivery-imports?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
-    if (!res.ok) return setMessage(await failure(res, tr));
-    nav(`/deliveries/imports/${((await res.json()) as ImportDetail).id}`);
   }
 
   if (!canBook) return null;
@@ -126,7 +126,7 @@ export function ImportPanel() {
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (file) void upload(file);
+            if (file) onPreview(file);
           }}
         />
         {message && (
@@ -182,21 +182,38 @@ export function ImportPanel() {
 // --- UF: Zeilen ergänzen und zuordnen ------------------------------------------------------------------------
 
 
-function RowCard(props: { imp: ImportDetail; row: ImportRow; selected: boolean; onSelect: (on: boolean) => void; onChange: (r: ImportRow) => void; fail: (e: unknown) => void }) {
-  const { row, imp } = props;
+function allocationInputs(row: ImportRow): Record<number, string> {
+  return Object.fromEntries(row.candidates.filter((c) => c.allocated !== null).map((c) => [c.order_line_id, String(c.allocated)]));
+}
+
+function RowCard(props: {
+  row: ImportRow;
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
+  onPatch: (body: RowPatch) => Promise<ImportRow | undefined>;
+  onDirtyChange?: (rowNo: number, dirty: boolean) => void;
+}) {
+  const { row, onSelect, onDirtyChange } = props;
   const { t, tr } = useI18n();
   const canEnter = useCan("RM-33");
   const canConfirm = useCan("RM-35");
   const [data, setData] = useState(row.data);
-  const [alloc, setAlloc] = useState<Record<number, string>>(
-    Object.fromEntries(row.candidates.filter((c) => c.allocated !== null).map((c) => [c.order_line_id, String(c.allocated)])),
-  );
+  const [alloc, setAlloc] = useState(() => allocationInputs(row));
   const open = row.status === "open";
   const unit = data.unit;
   const failing = new Set(row.issues.map((i) => i.field));
-  const patch = (body: unknown) =>
-    send<ImportRow>("PATCH", `/delivery-imports/${imp.id}/rows/${row.id}`, body).then(props.onChange).catch(props.fail);
+  const patch = async (body: RowPatch) => {
+    const updated = await props.onPatch(body);
+    if (updated) {
+      setData(updated.data);
+      setAlloc(allocationInputs(updated));
+    }
+  };
   const dirty = JSON.stringify(data) !== JSON.stringify(row.data);
+  const unsaved = open && (dirty || JSON.stringify(alloc) !== JSON.stringify(allocationInputs(row)));
+  useEffect(() => {
+    onDirtyChange?.(row.row_no, unsaved);
+  }, [onDirtyChange, row.row_no, unsaved]);
 
   const input = (key: keyof ImportRow["data"], label: string) => {
     const isDate = DATE_FIELDS.has(key);
@@ -222,8 +239,8 @@ function RowCard(props: { imp: ImportDetail; row: ImportRow; selected: boolean; 
   return (
     <section className="card">
       <h2>
-        {open && (
-          <input type="checkbox" checked={props.selected} disabled={!row.ready} onChange={(e) => props.onSelect(e.target.checked)} />
+        {open && onSelect && (
+          <input type="checkbox" checked={props.selected} disabled={!row.ready} onChange={(e) => onSelect(e.target.checked)} />
         )}{" "}
         {t("import.row")} {row.row_no}{" "}
         <small>
@@ -248,7 +265,7 @@ function RowCard(props: { imp: ImportDetail; row: ImportRow; selected: boolean; 
       </div>
       {open && canEnter && (
         <p className="toolbar">
-          <button disabled={!dirty} onClick={() => patch({ data })}>{t("import.save")}</button>
+          <button disabled={!dirty} onClick={() => patch({ data })}>{t(onDirtyChange ? "import.checkPreviewRow" : "import.save")}</button>
           <button onClick={() => patch({ ignore: true })}>{t("import.ignore")}</button>
         </p>
       )}
@@ -329,6 +346,127 @@ function RowCard(props: { imp: ImportDetail; row: ImportRow; selected: boolean; 
   );
 }
 
+function readWorkbook(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1]);
+    reader.onerror = () => reject(new ApiError(400, '{"code":"file_invalid"}'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function previewMessage(error: unknown, tr: Explain): ImportMessage {
+  if (error instanceof ApiError && error.status === 409) {
+    try {
+      const { code, import_id } = JSON.parse(error.detail);
+      if (code === "duplicate_file") return { text: tr("import.duplicateFile"), importId: import_id };
+    } catch {
+      // Other server errors use the regular error message.
+    }
+  }
+  return { text: explain(error, tr) };
+}
+
+export function DeliveryImportPreview({ file, onCancel }: { file: File; onCancel: () => void }) {
+  const { t, tr } = useI18n();
+  const nav = useNavigate();
+  const [content, setContent] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [changes, setChanges] = useState<Record<number, RowPatch>>({});
+  const [dirtyRows, setDirtyRows] = useState<Set<number>>(() => new Set());
+  const [pending, setPending] = useState<"row" | "confirm" | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const onDirtyChange = useCallback((rowNo: number, dirty: boolean) => {
+    setDirtyRows((current) => {
+      if (current.has(rowNo) === dirty) return current;
+      const next = new Set(current);
+      if (dirty) next.add(rowNo);
+      else next.delete(rowNo);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        if (file.size > 5_000_000) throw new ApiError(413, '{"code":"file_invalid"}');
+        const encoded = await readWorkbook(file);
+        if (controller.signal.aborted) return;
+        const data = await api<Preview>("/delivery-imports/preview", {
+          method: "POST", body: JSON.stringify({ filename: file.name, content: encoded }), signal: controller.signal,
+        });
+        setContent(encoded);
+        setPreview(data);
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [file]);
+
+  async function checkRow(row: ImportRow, patch: RowPatch): Promise<ImportRow | undefined> {
+    const saved = changes[row.row_no];
+    const edited = { ...saved, ...patch };
+    const data = patch.data;
+    if (data && (["article_no", "quantity", "unit"] as const).some((field) => data[field] !== row.data[field])) {
+      delete edited.allocations;
+    }
+    setPending("row");
+    setError(null);
+    try {
+      const data = await send<Preview>("POST", `/delivery-imports/preview?row_no=${row.row_no}`, {
+        filename: file.name, content, changes: { [row.row_no]: edited },
+      });
+      const updated = data.items[0];
+      setChanges((current) => ({ ...current, [row.row_no]: edited }));
+      setPreview((current) => current && { ...current, items: current.items.map((item) => item.id === row.id ? updated : item) });
+      return updated;
+    } catch (e) {
+      setError(e);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function confirmImport() {
+    setPending("confirm");
+    setError(null);
+    try {
+      const imported = await send<ImportDetail>("POST", "/delivery-imports/confirm", { filename: file.name, content, changes });
+      nav(`/deliveries/imports/${imported.id}`);
+    } catch (e) {
+      setError(e);
+      setPending(null);
+    }
+  }
+
+  const message = error === null ? null : previewMessage(error, tr);
+  return (
+    <>
+      <h1>{t("import.previewTitle")} <small>{file.name}{preview?.form_no && ` · ${preview.form_no}`}</small></h1>
+      <p>{t("import.previewHelp")}</p>
+      <div className="toolbar">
+        <button disabled={pending === "confirm"} onClick={onCancel}>{t("common.cancel")}</button>
+        <button disabled={!preview || !!pending || dirtyRows.size > 0} onClick={confirmImport}>{t("import.acceptPreview")}</button>
+      </div>
+      {dirtyRows.size > 0 && <p className="muted">{t("import.previewUnsaved")}</p>}
+      {((!preview && !message) || pending) && <p role="status">{t("common.loading")}</p>}
+      {message && (
+        <p role="alert" className="error">
+          {message.text} {message.importId && <Link to={`/deliveries/imports/${message.importId}`}>{t("import.openExisting")}</Link>}
+        </p>
+      )}
+      <fieldset className="import-preview-rows" disabled={!!pending}>
+        {preview?.items.map((row) => (
+          <RowCard key={row.id} row={row} onPatch={(patch) => checkRow(row, patch)} onDirtyChange={onDirtyChange} />
+        ))}
+      </fieldset>
+    </>
+  );
+}
+
 export function DeliveryImportPage() {
   const { id } = useParams();
   const { t, tr } = useI18n();
@@ -349,8 +487,9 @@ export function DeliveryImportPage() {
   const fail = (e: unknown) => setMessage({ text: explain(e, tr), ok: false });
   const changed = (r: ImportRow) => {
     setMessage(null);
-    setRows(rows.map((x) => (x.id === r.id ? r : x)));
-    if (!r.ready) setSelected(selected.filter((s) => s !== r.id));
+    setRows((current) => current.map((x) => (x.id === r.id ? r : x)));
+    if (!r.ready) setSelected((current) => current.filter((s) => s !== r.id));
+    return r;
   };
   const book = (row_ids: number[] | null) =>
     send<ImportDetail>("POST", `/delivery-imports/${data.id}/book`, { row_ids })
@@ -382,7 +521,9 @@ export function DeliveryImportPage() {
       {rows.map((r) => (
         <RowCard
           key={`${r.id}-${r.status}-${r.confirmed}-${JSON.stringify(r.data)}-${r.candidates.map((c) => c.allocated).join(",")}`}
-          imp={data} row={r} selected={selected.includes(r.id)} fail={fail} onChange={changed}
+          row={r} selected={selected.includes(r.id)}
+          onPatch={(body) => send<ImportRow>("PATCH", `/delivery-imports/${data.id}/rows/${r.id}`, body)
+            .then(changed).catch((e) => { fail(e); return undefined; })}
           onSelect={(on) => setSelected(on ? [...selected, r.id] : selected.filter((s) => s !== r.id))}
         />
       ))}

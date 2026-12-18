@@ -2,10 +2,19 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Group, OrderKpis, OrderListItem } from "../api";
 import { useI18n } from "../i18n";
+import HelpColumnHeader from "../components/HelpColumnHeader";
 import { useFetch } from "../useFetch";
 
 const NO_FILTER = { q: "", status: "", kind: "", overdue: "", created_from: "", created_to: "", group_id: "", owner: "", needed_from: "", needed_to: "" };
 type Filters = typeof NO_FILTER;
+
+function formatOrderDate(timestamp: string): string {
+  const date = new Date(timestamp);
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 export default function OrdersPage() {
   const { t, tr } = useI18n();
@@ -109,15 +118,15 @@ export default function OrdersPage() {
         <table>
           <thead>
             <tr>
-              <th>{t("orders.no")}</th>
-              <th>{t("orders.external")}</th>
-              <th>{t("orders.kind")}</th>
-              <th>{t("common.status")}</th>
-              <th>{t("orders.studies")}</th>
-              <th className="num">{t("orders.positions")}</th>
-              <th>{t("orders.createdAt")}</th>
-              <th>{t("orders.sentAt")}</th>
-              <th>{t("orders.nextNeeded")}</th>
+              <HelpColumnHeader help={t("orderHelp.no")}>{t("orders.no")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.external")}>{t("orders.external")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.kind")}>{t("orders.kind")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.status")}>{t("common.status")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.studies")}>{t("orders.studies")}</HelpColumnHeader>
+              <HelpColumnHeader className="num" help={t("orderHelp.positions")}>{t("orders.positions")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.createdAt")}>{t("orders.createdAt")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.sentAt")}>{t("orders.sentAt")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.nextNeeded")}>{t("orders.nextNeeded")}</HelpColumnHeader>
             </tr>
           </thead>
           <tbody>
@@ -132,8 +141,8 @@ export default function OrdersPage() {
                   {o.lines}
                   {o.overdue_lines > 0 && <span className="error"> ({o.overdue_lines} {t("orders.overdue")})</span>}
                 </td>
-                <td>{new Date(o.created_at).toLocaleDateString()}</td>
-                <td>{o.sent_at ? new Date(o.sent_at).toLocaleDateString() : ""}</td>
+                <td>{formatOrderDate(o.created_at)}</td>
+                <td>{o.sent_at ? formatOrderDate(o.sent_at) : ""}</td>
                 <td>{o.next_needed_by}</td>
               </tr>
             ))}

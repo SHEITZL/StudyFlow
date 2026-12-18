@@ -146,14 +146,17 @@ def receive(db: Session, actor: str, delivery: Delivery, line: DeliveryLine) -> 
     )
 
 
-def _check_binding(study: Study, batch: Batch, plan_lot: str, device: str) -> None:
+def _bound_lot(study: Study, article_id: int, plan_lot: str, device: str) -> str | None:
     for m in study.materials:
-        if m.article_id == batch.article_id and m.device_type == device:
-            bound = (m.lot_binding or {}).get(plan_lot)
-            if bound and not batch.has_lot(bound):
-                raise StockError("lot_binding", expected=bound, lot=batch.label)
-            return
+        if m.article_id == article_id and m.device_type == device:
+            return (m.lot_binding or {}).get(plan_lot)
     raise StockError("not_in_design")
+
+
+def _check_binding(study: Study, batch: Batch, plan_lot: str, device: str) -> None:
+    bound = _bound_lot(study, batch.article_id, plan_lot, device)
+    if bound and not batch.has_lot(bound):
+        raise StockError("lot_binding", expected=bound, lot=batch.label)
 
 
 def assign(
@@ -451,6 +454,54 @@ def evaluate(db: Session, study: Study, today: date | None = None) -> dict:
     else:
         out["ready"] = fully
     return out
+
+
+def reservation_date(study: Study, today: date) -> date:
+    return max(today, required_date(study, today))
+
+
+def reservation_lines(db: Session, study: Study, today: date) -> list[dict]:
+    return [line for line in evaluate(db, study, today)["lines"] if line["missing_units"] > 0]
+
+
+def reservation_options(db: Session, study: Study, today: date) -> list[dict]:
+    lines = reservation_lines(db, study, today)
+    if not lines:
+        return []
+    batches = list(
+        db.scalars(
+            select(Batch)
+            .where(Batch.article_id.in_({line["article_id"] for line in lines}), Batch.expiry_date >= reservation_date(study, today))
+            .order_by(Batch.expiry_date, Batch.id)
+        )
+    )
+    batch_ids = [batch.id for batch in batches]
+    balances_by_id = balances(db, batch_ids)
+    locations: dict[int, set[str]] = defaultdict(set)
+    for batch_id, location in db.execute(
+        select(DeliveryLine.batch_id, DeliveryLine.location)
+        .where(DeliveryLine.batch_id.in_(batch_ids), DeliveryLine.location != "")
+        .distinct()
+    ):
+        locations[batch_id].add(location)
+    by_article: dict[int, list[tuple[Batch, Decimal]]] = defaultdict(list)
+    for batch in batches:
+        balance = balances_by_id[batch.id]
+        free = balance["physical"] - balance["assigned"]
+        if free > 0:
+            by_article[batch.article_id].append((batch, free))
+
+    for line in lines:
+        bound = _bound_lot(study, line["article_id"], line["plan_lot"], line["device_type"])
+        available = [(batch, free) for batch, free in by_article[line["article_id"]] if not bound or batch.has_lot(bound)]
+        line["free_units"] = sum((free for _, free in available), ZERO)
+        line["uncovered_after_orders"] = max(ZERO, line["missing_units"] - line["open_order_units"])
+        line["batches"] = [
+            {"id": batch.id, "label": batch.label, "expiry_date": batch.expiry_date,
+             "locations": sorted(locations[batch.id]), "free_units": free}
+            for batch, free in available
+        ]
+    return lines
 
 
 def material_state(db: Session, study: Study, readiness: dict) -> str:

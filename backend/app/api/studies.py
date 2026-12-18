@@ -126,6 +126,7 @@ class StudyFilter:
         group_id: int | None = None,
         owner: str | None = None,
         q: str | None = None,
+        study_id: int | None = None,
         template_id: int | None = None,
         assay_id: int | None = None,
         device_type: str | None = None,
@@ -137,6 +138,7 @@ class StudyFilter:
         material_status: Literal["none", "ordered", "partial", "complete"] | None = None,
     ):
         self.status, self.group_id, self.owner, self.q = status, group_id, owner, q
+        self.study_id = study_id
         self.template_id, self.assay_id, self.device_type = template_id, assay_id, device_type
         self.archive, self.start_from, self.start_to = archive, start_from, start_to
         self.start_condition, self.ready, self.material_status = start_condition, ready, material_status
@@ -302,6 +304,7 @@ def _study_out(db: Session, s: Study, user: User) -> dict:
         "totals_by_device_type": {k: v.to_dict() for k, v in design.totals_by_device_type(runs).items()},
         "issues": _issue_dicts(_issues(s)),
         "warnings": _issue_dicts(_material_warnings(db, s)),
+        "closing_blockers": closing_blockers(db, s) if s.status == StudyStatus.RUNNING.value else [],
         "actions": _actions(s, user),
     }
 
@@ -446,6 +449,8 @@ def _filtered(db: Session, user: User, f: StudyFilter) -> list[Study]:
         stmt = stmt.where(Study.start_ready.is_(True))
     if f.material_status:
         stmt = stmt.where(Study.material_status == f.material_status)
+    if f.study_id is not None:
+        stmt = stmt.where(Study.id == f.study_id)
     if f.group_id is not None:
         stmt = stmt.where(Study.group_id == f.group_id)
     if f.template_id is not None:
@@ -513,6 +518,31 @@ def study_summary(f: StudyFilter = Depends(), db: Session = Depends(get_db), use
         "running": count(StudyStatus.RUNNING.value),
         "archived": count(StudyStatus.DONE.value),
         "by_status": {st.value: count(st.value) for st in StudyStatus},
+    }
+
+
+@router.get("/filter-options")
+def study_filter_options(
+    status: StudyStatus | None = None,
+    archive: Literal["active", "archived", "all"] = "active",
+    db: Session = Depends(get_db),
+    user: User = Depends(require("RM-49")),
+):
+    """Auswahlwerte aus sichtbaren Studien im gewählten Status- und Archivbereich."""
+    studies = _filtered(db, user, StudyFilter(status=status.value if status else None, archive=archive))
+    assay_ids = {study.assay_id for study in studies if study.assay_id is not None}
+    assays = {assay.id: assay for assay in db.scalars(select(Assay).where(Assay.id.in_(assay_ids)))}
+    options = []
+    for study in sorted(studies, key=lambda s: s.code.casefold()):
+        assay = assays.get(study.assay_id)
+        options.append({
+            "id": study.id, "code": study.code,
+            "assay_code": assay.code if assay else None, "assay_name": assay.name if assay else None,
+        })
+    return {
+        "studies": options,
+        "owners": sorted({study.owner for study in studies if study.owner}, key=str.casefold),
+        "device_types": sorted({run.device_type for study in studies for run in study.runs if run.device_type.strip()}, key=str.casefold),
     }
 
 

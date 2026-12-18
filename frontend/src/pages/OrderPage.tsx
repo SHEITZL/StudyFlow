@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { send, type Order, type OrderLine } from "../api";
 import { useCan } from "../auth";
 import { useI18n } from "../i18n";
+import HelpColumnHeader from "../components/HelpColumnHeader";
 import { useFetch } from "../useFetch";
 
 const fmt = (n: number | null | undefined) => (n == null ? "–" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(n));
@@ -111,21 +112,21 @@ export default function OrderPage() {
           <table>
             <thead>
               <tr>
-                <th>{t("studies.code")}</th>
-                <th>{t("material.article")}</th>
-                <th>{t("orders.lot")}</th>
-                <th className="num">{t("orders.demand")}</th>
-                <th className="num">{t("orders.covered")}</th>
-                <th className="num">{t("orders.calculated")}</th>
-                <th>{t("orders.manual")}</th>
-                <th className="num">{t("orders.ordered")}</th>
-                <th className="num">{t("orders.delivered")}</th>
-                <th className="num">{t("orders.openQty")}</th>
-                <th className="num">{t("orders.shortfall")}</th>
-                <th>{t("orders.unit")}</th>
-                <th>{t("orders.neededBy")}</th>
-                <th>{t("orders.orderBy")}</th>
-                <th>{t("orders.notes")}</th>
+                <HelpColumnHeader help={t("orderHelp.studyCode")}>{t("studies.code")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.article")}>{t("material.article")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.lot")}>{t("orders.lot")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.demand")}>{t("orders.demand")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.covered")}>{t("orders.covered")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.calculated")}>{t("orders.calculated")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.manual")}>{t("orders.manual")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.ordered")}>{t("orders.ordered")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.delivered")}>{t("orders.delivered")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.openQty")}>{t("orders.openQty")}</HelpColumnHeader>
+                <HelpColumnHeader className="num" help={t("orderHelp.shortfall")}>{t("orders.shortfall")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.unit")}>{t("orders.unit")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.neededBy")}>{t("orders.neededBy")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.orderBy")}>{t("orders.orderBy")}</HelpColumnHeader>
+                <HelpColumnHeader help={t("orderHelp.notes")}>{t("orders.notes")}</HelpColumnHeader>
                 <th />
               </tr>
             </thead>

@@ -1,14 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { send, type Assay, type Group, type Kpis, type StudySummary, type Template } from "../api";
+import { send, type Assay, type Group, type Kpis, type StudyFilterOptions, type StudySummary, type Template } from "../api";
 import { useCan, useMe, usePrivileged } from "../auth";
 import { useI18n } from "../i18n";
+import StudyFilterPicker from "../components/StudyFilterPicker";
 import { useFetch } from "../useFetch";
 
 const STATUSES = ["draft", "design_done", "ordered", "materials_available", "running", "done"] as const;
 
 const NO_FILTER = {
-  q: "", status: "", group_id: "", owner: "", template_id: "", assay_id: "", device_type: "",
+  study_id: "", status: "", group_id: "", owner: "", template_id: "", assay_id: "", device_type: "",
   archive: "active", start_from: "", start_to: "", start_condition: "", material_status: "", ready: "",
 };
 type Filters = typeof NO_FILTER;
@@ -17,6 +18,11 @@ function toQuery(f: Filters): string {
   const p = new URLSearchParams();
   Object.entries(f).forEach(([k, v]) => v && p.set(k, v));
   return p.toString();
+}
+
+function filterOptionsPath({ status, archive }: Filters): string {
+  const scope = new URLSearchParams(status ? { status } : { archive });
+  return `/studies/filter-options?${scope}`;
 }
 
 export default function StudiesPage() {
@@ -30,13 +36,32 @@ export default function StudiesPage() {
     const g = search.get("group");
     return { ...NO_FILTER, group_id: g === "all" ? "" : (g ?? (me.group_id ? String(me.group_id) : "")) };
   });
-  const set = (patch: Partial<Filters>) => setFilters({ ...filters, ...patch });
+  const set = (patch: Partial<Filters>) => setFilters((current) => ({ ...current, ...patch }));
   const query = toQuery(filters);
-  const { data, error } = useFetch<StudySummary[]>(`/studies?${query}`);
-  const kpis = useFetch<Kpis>(`/studies/summary?${query}`);
+  const listPath = `/studies?${query}`;
+  const kpiPath = `/studies/summary?${query}`;
+  const list = useFetch<StudySummary[]>(listPath);
+  const summary = useFetch<Kpis>(kpiPath);
+  const data = list.dataPath === listPath ? list.data : null;
+  const kpis = summary.dataPath === kpiPath ? summary.data : null;
+  const optionsPath = filterOptionsPath(filters);
+  const filterOptions = useFetch<StudyFilterOptions>(optionsPath);
+  const options = filterOptions.dataPath === optionsPath ? filterOptions.data : null;
   const groups = useFetch<Group[]>("/groups");
   const templates = useFetch<Template[]>("/templates");
   const assays = useFetch<Assay[]>("/assays");
+
+  useEffect(() => {
+    if (!options) return;
+    setFilters((current) => {
+      if (filterOptionsPath(current) !== optionsPath) return current;
+      const study_id = options.studies.some((study) => String(study.id) === current.study_id) ? current.study_id : "";
+      const owner = options.owners.includes(current.owner) ? current.owner : "";
+      const device_type = options.device_types.includes(current.device_type) ? current.device_type : "";
+      return study_id === current.study_id && owner === current.owner && device_type === current.device_type
+        ? current : { ...current, study_id, owner, device_type };
+    });
+  }, [options, optionsPath]);
 
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -67,10 +92,10 @@ export default function StudiesPage() {
     }
   }
 
-  const select = (key: keyof Filters, options: { value: string | number; label: string }[]) => (
-    <select value={filters[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Filters>)}>
+  const select = (key: keyof Filters, choices: { value: string | number; label: string }[], disabled = false) => (
+    <select value={filters[key]} disabled={disabled} onChange={(e) => set({ [key]: e.target.value })}>
       <option value="">{t("studies.any")}</option>
-      {options.map((o) => (
+      {choices.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
     </select>
@@ -82,10 +107,10 @@ export default function StudiesPage() {
 
       <div className="kpis">
         {([
-          ["kpi.studies", kpis.data?.studies],
-          ["kpi.ready", kpis.data?.ready_to_start],
-          ["kpi.running", kpis.data?.running],
-          ["kpi.archived", kpis.data?.archived],
+          ["kpi.studies", kpis?.studies],
+          ["kpi.ready", kpis?.ready_to_start],
+          ["kpi.running", kpis?.running],
+          ["kpi.archived", kpis?.archived],
         ] as const).map(([key, value]) => (
           <div key={key} className="kpi">
             <div className="value">{value ?? "–"}</div>
@@ -95,10 +120,8 @@ export default function StudiesPage() {
       </div>
 
       <div className="card form filters">
-        <label>
-          {t("filter.studySearch")}
-          <input value={filters.q} onChange={(e) => set({ q: e.target.value })} />
-        </label>
+        <StudyFilterPicker studies={options?.studies ?? []} value={filters.study_id} disabled={!options}
+          onChange={(study_id) => set({ study_id })} />
         <label>
           {t("common.status")}
           {select("status", STATUSES.map((s) => ({ value: s, label: tr(`status.${s}`) })))}
@@ -109,7 +132,7 @@ export default function StudiesPage() {
         </label>
         <label>
           {t("filter.owner")}
-          <input value={filters.owner} onChange={(e) => set({ owner: e.target.value })} />
+          {select("owner", (options?.owners ?? []).map((owner) => ({ value: owner, label: owner })), !options)}
         </label>
         <label>
           {t("studies.template")}
@@ -121,7 +144,7 @@ export default function StudiesPage() {
         </label>
         <label>
           {t("filter.device")}
-          <input value={filters.device_type} onChange={(e) => set({ device_type: e.target.value })} />
+          {select("device_type", (options?.device_types ?? []).map((device) => ({ value: device, label: device })), !options)}
         </label>
         <label>
           {t("filter.startCondition")}
@@ -154,6 +177,11 @@ export default function StudiesPage() {
             ))}
           </select>
         </label>
+        {filterOptions.error && (
+          <p role="alert" className="error wide">{t("filter.optionsUnavailable")}{" "}
+            <button type="button" onClick={filterOptions.reload}>{t("filter.retryOptions")}</button>
+          </p>
+        )}
         <div className="actions">
           <button onClick={() => setFilters(NO_FILTER)}>{t("filter.reset")}</button>
           {canCreate && <button onClick={() => setCreating(!creating)}>{t("studies.new")}</button>}
@@ -215,8 +243,8 @@ export default function StudiesPage() {
         </form>
       )}
 
-      {error && <p className="error">{error}</p>}
-      {!data && !error && <p>{t("common.loading")}</p>}
+      {list.error && <p className="error">{list.error}</p>}
+      {!data && !list.error && <p>{t("common.loading")}</p>}
       {data && (
         <table>
           <thead>

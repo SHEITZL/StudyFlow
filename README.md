@@ -1,6 +1,8 @@
 # StudyFlow
 
-Studienplanung und Materialnachverfolgung. Anforderungen: `URS_StudyFlow.md` (liegt neben dem Repo, nicht darin).
+Studienplanung und Materialnachverfolgung. Die versionierten URS-Dokumente liegen im gemeinsamen Projektordner
+neben dem Repository. Der Ordnername ist die kurze Git-Commit-ID des dokumentierten Code-Stands
+(`git rev-parse --short=7 HEAD`). Diese README beschreibt die Bedienung im Stand des Repositories.
 
 Stand: Anmeldung und Rollenmatrix, Änderungsprotokoll, Stammdaten, Studienvorlagen, Studiendesign mit Versionen und
 Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, Studien-Dashboard, Bestellungen
@@ -49,12 +51,32 @@ Das System vergibt die Studien-ID beim Anlegen und Kopieren als `<Vorlagenkürze
 `PREC-Acp-001`); die Nummer läuft je Kombination aus Vorlage und Test und wird nie wiederverwendet. Das Kürzel wird je
 Vorlage im Vorlagen-Editor gepflegt. Admins/Superuser dürfen beim Anlegen oder Kopieren eine eigene ID vergeben.
 
-## Studiengruppen
+## Studienliste und Archiv
 
 Jeder Benutzer kann eine Standardgruppe haben (Pflege durch Admins in der Benutzerverwaltung, RM-52). Sie ist beim
 Anlegen einer Studie vorausgewählt und filtert Übersicht und Studienliste vor; in der Übersicht lässt sich die Gruppe
 wechseln (`/dashboard?group=<id>` bzw. `?group=all`). Bestand und offene Importzuordnungen zählen bei Gruppenfilter nur
 Einträge mit Bezug zu Studien der Gruppe.
+
+In der Studienliste ist **Studien-ID / Test** ein durchsuchbares Auswahlfeld. Ein Treffer wählt genau eine Studie aus.
+Für alle Studien eines Tests gibt es den separaten Filter **Test**. **Gerätetyp** und **Study Owner** sind ebenfalls
+Auswahlfelder. Ihre Werte stammen aus den Studien, die im gewählten Status- oder Archivbereich sichtbar sind.
+Die Auswahl filtert Studienliste und Kennzahlen gemeinsam. **Zurücksetzen** leert die Auswahl.
+
+Archivierte Studien findest du unter **Studien** im Filter **Archiv → Archiv**. Ist bereits ein Status gewählt,
+stelle **Status** zuerst auf **– alle –**. Für Studien aus allen Gruppen stelle auch **Gruppe** auf **– alle –**.
+Ab einem Jahr nach der Archivierung bleibt die Studie für Admins und Superuser sichtbar.
+
+## Studienansicht
+
+Die Studienansicht hat fünf unabhängig aufklappbare Bereiche: **Studiendaten**, **Studiendesign**,
+**Material und Bestand**, **Prüfung und Hinweise** sowie **Verlauf und Versionen**. Im Entwurf öffnen sich
+Studiendaten und Studiendesign. Nach dem Designabschluss steht Material und Bestand im Vordergrund. Bei
+abgeschlossenen Studien öffnet sich der Verlauf. Eingaben bleiben beim Einklappen verfügbar.
+
+Studien-ID, Status und die verfügbaren Hauptaktionen stehen im Studienkopf. Vor Studienstart zeigt der Kopf auch
+die Startbereitschaft. Offene Punkte führen direkt zu **Prüfung und Hinweise**. Der Zugriff auf Designversionen
+richtet sich nach der Rollenmatrix.
 
 ## Run-Eingabe
 
@@ -62,7 +84,8 @@ Run-Zeilen lassen sich kopieren (neue Run-ID, sonst gleiche Werte). Der Gerätet
 Reagenzienkombinationen gewählt (`GET /api/device-types`), damit die Bedarfsberechnung passende Reagenzien findet.
 Neue Zeilen werden mit den Run-Standardwerten der Vorlage vorbelegt (Standard: 12 Kalibrierpunkte, 2 Replikate je
 Punkt, 2 Replikate je Curve Control); bestehende Zeilen bleiben unverändert. Spaltenköpfe erklären ihre Felder beim
-Darüberfahren.
+Darüberfahren. Beim horizontalen Scrollen bleibt die **Run-ID** links sichtbar und lässt sich weiter bearbeiten,
+solange das Studiendesign bearbeitet werden darf.
 
 ## Reagenzienkombinationen
 
@@ -78,12 +101,66 @@ in einer kopierten Studie) stellt „Auf neuen Test umstellen“ die Reagenzien 
 Kombination des neuen Tests um (Vorschau: ersetzen / hinzufügen / entfernen; manuell ergänzte Reagenzien bleiben).
 Reagenzien aus Kombinationen eines anderen Tests erscheinen als nicht blockierender Hinweis der Studie.
 
-## Bestellformular
+## Bestellungen und Bestellformular
+
+Die Spaltenköpfe in der Bestellübersicht, unter **Bedarf & Bestellung** und in den Bestelldetails zeigen beim
+Überfahren mit der Maus Hinweise zu Mengen, Terminen und anderen Feldern. In der Bestellübersicht zeigen
+**Angelegt** und **Versendet** das Datum als `yyyy-mm-dd`. Bei noch nicht versendeten Bestellungen bleibt das
+Versanddatum leer.
 
 Das verbindliche Formular GEFO0802 ist ein Firmendokument und liegt nicht im Repo. Die `.xls`-Vorlage kommt nach
 `<APP_DATA_DIR>/templates/GEFO0802 Materialanforderung.xls` oder wird mit `ORDER_FORM_TEMPLATE` angegeben. Der Export
 befüllt das Blatt "Bestellanforderung" (13 Positionen je Formular, mehrere Formulare als ZIP) und prüft vorher, ob das
 Layout zur erwarteten Formularversion passt.
+
+## Wareneingang und Teilmengen
+
+1. Öffne **Wareneingang → Wareneingang buchen**. Wähle den Artikel und erfasse Charge, Einheit und die tatsächlich
+   gelieferte Gesamtmenge.
+2. Unter **Zuordnung zu offenen Bestellpositionen** stehen die Bestellnummer, Studien-ID und offene Menge je
+   Position. Trage in **Menge** ein, wie viel auf die jeweilige Position gebucht werden soll. Bei zehn gelieferten
+   Flaschen kannst du zum Beispiel sechs Flaschen der Position von Studie A und vier der Position von Studie B
+   zuordnen.
+3. Klicke auf **Buchen**. Die gebuchten Teilmengen reduzieren die offenen Mengen der jeweiligen Bestellposition
+   und werden den zugehörigen Studien zugeordnet. Ein nicht zugeordneter Rest geht als freier Bestand ein.
+
+Die Teilmenge darf weder die offene Menge der jeweiligen Bestellposition noch in Summe die gelieferte Menge
+überschreiten. Ist ein Mengenfeld im manuellen Wareneingang ausgegraut, prüfe, ob die gewählte Liefereinheit
+mit der Bestelleinheit dieser Position übereinstimmt. Fehlt für eine Studie eine passende offene Position,
+kannst du die Menge zunächst als freien Bestand buchen und anschließend für die Studie reservieren.
+
+## Lieferformular importieren
+
+Das Excel-Lieferformular wird für offene Positionen versendeter Bestellungen erzeugt. Der Operator ergänzt die
+tatsächlichen Lieferdaten und öffnet die Datei unter **Wareneingang → Ausgefülltes Lieferformular prüfen**.
+Formular- und Positionsnummer stellen den Bezug zur Bestellung her. In der Vorschau lassen sich Angaben und
+Zuordnungen prüfen. Admins und Superuser können die Teilmengen im Abschnitt **Zuordnung zu offenen
+Bestellpositionen** bestätigen.
+
+**Abbrechen** verwirft die Vorschau. Es entstehen keine Importzeilen, offenen Zuordnungen oder Bestandsbuchungen.
+Dieselbe Datei kann erneut ausgewählt werden. **Import übernehmen** speichert die Zeilen zur weiteren Prüfung.
+Gebucht wird anschließend über **Ausgewählte Zeilen buchen** oder **Alle bereiten Zeilen buchen**.
+
+## Freien Bestand für eine Studie reservieren
+
+Öffne eine Studie mit abgeschlossenem Design und klappe **Material und Bestand** auf. Zwischen **Materialbedarf**
+und **Deckung durch Bestand** steht **Vorhandene Reagenzien für Studie reservieren**. Für jede Bedarfszeile mit
+Fehlmenge siehst du die offene Bestellmenge, den verwendbaren freien Bestand und den Reservierungsvorschlag.
+
+Über **Reservieren** wählst du eine passende Charge und die Menge. Artikel, Gerätetyp und Plan-Lot kommen aus
+der Zeile. Die Auswahl berücksichtigt Chargenbindung und Verfall. Der Vorschlag zieht offene Bestellmengen ab.
+Nach dem Bestätigen aktualisiert StudyFlow **Zugeordnet**, **Fehlt** und die Startbereitschaft. Offene Liefermengen
+zählen zur Bestandsdeckung, sobald sie geliefert, gebucht und der Studie zugeordnet sind.
+
+Alternativ kannst du im Menü **Bestand** eine freie Charge öffnen und dort Studie, Plan-Lot, Gerätetyp und Menge
+für die Reservierung angeben.
+
+## Geräteimport
+
+Unter „Geräteimport“ wird die UniCAP-Ergebnisdatei geladen. StudyFlow wertet die Einzelbestimmungen aus
+`[RESULTS]` bis vor `[MEAN]` aus und prüft Test, Studie, Run, Charge, Verbrauchsregel und verfügbaren Bestand.
+Die Verbrauchsbuchung muss bestätigt werden. Eine Gegenbuchung öffnet eine bereits gebuchte Zeile zur Korrektur.
+„Offene Zuordnungen“ bündelt offene Zeilen beider Importe und führt zur Bearbeitung in den jeweiligen Importdialog.
 
 ## Umgebungsvariablen
 

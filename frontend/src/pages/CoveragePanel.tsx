@@ -47,15 +47,15 @@ export default function CoveragePanel({ readiness, materialStatus }: { readiness
   const { t, tr } = useI18n();
   return (
     <section className="card">
-      <h2>
+      <h3>
         {t("cover.title")} <small>{tr(`materialStatus.${materialStatus}`)}</small>
-      </h2>
+      </h3>
       <p className={readiness.ready ? undefined : "error"}>
         {tr(`start.${readiness.condition}`)}: {readiness.ready ? t("cover.ready") : t("cover.notReady")}
       </p>
       {readiness.next_run && (
         <>
-          <h2>{t("cover.nextRun")}: {readiness.next_run.run_id}</h2>
+          <h4>{t("cover.nextRun")}: {readiness.next_run.run_id}</h4>
           <Lines lines={readiness.next_run.lines} />
         </>
       )}

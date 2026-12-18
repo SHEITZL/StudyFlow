@@ -177,6 +177,19 @@ export interface StudySummary {
   version: number;
 }
 
+export interface StudyFilterOption {
+  id: number;
+  code: string;
+  assay_code: string | null;
+  assay_name: string | null;
+}
+
+export interface StudyFilterOptions {
+  studies: StudyFilterOption[];
+  owners: string[];
+  device_types: string[];
+}
+
 export interface Kpis {
   studies: number;
   ready_to_start: number;
@@ -227,6 +240,21 @@ export interface Readiness {
   blockers: string[];
   lines: ReadinessLine[];
   next_run: { run_id: string; covered: boolean; lines: ReadinessLine[] } | null;
+}
+
+export interface ReservableBatch {
+  id: number;
+  label: string;
+  expiry_date: string;
+  locations: string[];
+  free_units: number;
+}
+
+export interface ReservationLine extends ReadinessLine {
+  article_id: number;
+  free_units: number;
+  uncovered_after_orders: number;
+  batches: ReservableBatch[];
 }
 
 export interface StockBatch {
@@ -666,6 +694,7 @@ export interface Study {
   totals_by_device_type: Record<string, Totals>;
   issues: Issue[];
   warnings: Issue[];
+  closing_blockers?: ({ result_rows: number } | { order_line_id: number; article_no: string; plan_lot: string; open_units: number })[];
   actions: {
     can_edit: boolean;
     can_delete: boolean;

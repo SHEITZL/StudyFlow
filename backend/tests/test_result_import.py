@@ -332,6 +332,7 @@ def test_study_with_unbooked_result_rows_cannot_be_closed(client, lab):
     imp = upload(client, result_file(SAMPLES), lab["study"]["id"]).json()
     sid = lab["study"]["id"]
     assert client.post(f"/api/studies/{sid}/status", json={"to": "running", "confirm": True}).status_code == 200
+    assert {"result_rows": 3} in client.get(f"/api/studies/{sid}").json()["closing_blockers"]
     r = client.post(f"/api/studies/{sid}/status", json={"to": "done", "confirm": True})
     assert r.status_code == 409 and {"result_rows": 3} in r.json()["detail"]["blockers"]
     resolve_test(client, imp["id"])

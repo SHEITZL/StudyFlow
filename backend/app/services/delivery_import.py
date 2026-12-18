@@ -193,13 +193,18 @@ def _find_header(rows: list[tuple]) -> tuple[int, dict[int, str]] | None:
     return None
 
 
-def import_form(db: Session, actor: str, filename: str, content: bytes) -> DeliveryImport:
+def check_file_duplicate(db: Session, digest: str) -> None:
+    existing = db.scalar(select(DeliveryImport.id).where(DeliveryImport.file_hash == digest))
+    if existing is not None:
+        raise FormError("duplicate_file", import_id=existing)
+
+
+def parse_form(db: Session, actor: str, filename: str, content: bytes) -> DeliveryImport:
+    """Liest das Formular in temporäre Objekte für Vorschau oder Übernahme."""
     if not content or len(content) > MAX_FILE_BYTES or not content.startswith(b"PK"):
         raise FormError("file_invalid")
     digest = hashlib.sha256(content).hexdigest()
-    existing = db.scalar(select(DeliveryImport).where(DeliveryImport.file_hash == digest))
-    if existing:
-        raise FormError("duplicate_file", import_id=existing.id)
+    check_file_duplicate(db, digest)
     try:
         wb = load_workbook(BytesIO(content), read_only=True, data_only=True)
     except (BadZipFile, InvalidFileException, KeyError, ValueError, OSError):
@@ -224,7 +229,7 @@ def import_form(db: Session, actor: str, filename: str, content: bytes) -> Deliv
     form = db.scalar(select(DeliveryForm).where(DeliveryForm.form_no == form_no)) if form_no else None
     positions = {p.pos_no: p for p in form.positions} if form else {}
 
-    imp = DeliveryImport(filename=filename[:255], file_hash=digest, form_id=form.id if form else None, uploaded_by=actor)
+    imp = DeliveryImport(filename=filename[:255], file_hash=digest, form=form, uploaded_by=actor)
     for offset, values in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
         cells = {key: _text(values[c]) if c < len(values) else "" for c, key in mapping.items()}
         if not any(cells.get(k) for k in ENTRY_KEYS):
@@ -241,13 +246,12 @@ def import_form(db: Session, actor: str, filename: str, content: bytes) -> Deliv
             data["unit"] = db.get(OrderLine, position.order_line_id).quantity_unit
         imp.rows.append(
             DeliveryImportRow(
-                row_no=offset, position=position, source={k: cells.get(k, "") for k in mapping.values()}, data=data
+                row_no=offset, position=position, position_id=position.id if position else None,
+                source={k: cells.get(k, "") for k in mapping.values()}, data=data, status=RowStatus.OPEN,
             )
         )
     if not imp.rows:
         raise FormError("no_rows")
-    db.add(imp)
-    db.flush()
     return imp
 
 

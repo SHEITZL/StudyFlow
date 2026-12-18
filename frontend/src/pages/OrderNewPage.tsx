@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, send, type Order, type Proposal } from "../api";
 import { useCan } from "../auth";
 import { useI18n } from "../i18n";
+import HelpColumnHeader from "../components/HelpColumnHeader";
 
 const fmt = (n: number | null | undefined) => (n == null ? "–" : new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(n));
 
@@ -54,10 +55,10 @@ export default function OrderNewPage() {
         <table>
           <thead>
             <tr>
-              <th>{t("studies.code")}</th>
-              <th>{t("common.status")}</th>
-              <th>{t("studies.owner")}</th>
-              <th>{t("studies.plannedStart")}</th>
+              <HelpColumnHeader help={t("orderHelp.studyCode")}>{t("studies.code")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.studyStatus")}>{t("common.status")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.studyOwner")}>{t("studies.owner")}</HelpColumnHeader>
+              <HelpColumnHeader help={t("orderHelp.plannedStart")}>{t("studies.plannedStart")}</HelpColumnHeader>
               <th />
             </tr>
           </thead>
@@ -82,11 +83,11 @@ export default function OrderNewPage() {
             <table>
               <thead>
                 <tr>
-                  <th>{t("material.article")}</th>
-                  <th>{t("orders.unit")}</th>
-                  <th className="num">{t("orders.calculated")}</th>
-                  <th className="num">{t("orders.liters")}</th>
-                  <th>{t("orders.studies")}</th>
+                  <HelpColumnHeader help={t("orderHelp.article")}>{t("material.article")}</HelpColumnHeader>
+                  <HelpColumnHeader help={t("orderHelp.unit")}>{t("orders.unit")}</HelpColumnHeader>
+                  <HelpColumnHeader className="num" help={t("orderHelp.calculatedTotal")}>{t("orders.calculated")}</HelpColumnHeader>
+                  <HelpColumnHeader className="num" help={t("orderHelp.liters")}>{t("orders.liters")}</HelpColumnHeader>
+                  <HelpColumnHeader help={t("orderHelp.studies")}>{t("orders.studies")}</HelpColumnHeader>
                 </tr>
               </thead>
               <tbody>
@@ -109,16 +110,16 @@ export default function OrderNewPage() {
               <table>
                 <thead>
                   <tr>
-                    <th>{t("studies.code")}</th>
-                    <th>{t("material.article")}</th>
-                    <th>{t("material.device")}</th>
-                    <th>{t("orders.lot")}</th>
-                    <th className="num">{t("orders.demand")}</th>
-                    <th className="num">{t("orders.covered")}</th>
-                    <th className="num">{t("orders.calculated")}</th>
-                    <th>{t("orders.unit")}</th>
-                    <th>{t("orders.neededBy")}</th>
-                    <th>{t("orders.orderBy")}</th>
+                    <HelpColumnHeader help={t("orderHelp.studyCode")}>{t("studies.code")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.article")}>{t("material.article")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.device")}>{t("material.device")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.lot")}>{t("orders.lot")}</HelpColumnHeader>
+                    <HelpColumnHeader className="num" help={t("orderHelp.demand")}>{t("orders.demand")}</HelpColumnHeader>
+                    <HelpColumnHeader className="num" help={t("orderHelp.covered")}>{t("orders.covered")}</HelpColumnHeader>
+                    <HelpColumnHeader className="num" help={t("orderHelp.calculated")}>{t("orders.calculated")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.unit")}>{t("orders.unit")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.neededBy")}>{t("orders.neededBy")}</HelpColumnHeader>
+                    <HelpColumnHeader help={t("orderHelp.orderBy")}>{t("orders.orderBy")}</HelpColumnHeader>
                   </tr>
                 </thead>
                 <tbody>

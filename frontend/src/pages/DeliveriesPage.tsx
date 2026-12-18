@@ -1,20 +1,25 @@
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { type DeliveryDetail, type DeliveryListItem } from "../api";
 import { useCan } from "../auth";
 import { useI18n } from "../i18n";
 import { useFetch } from "../useFetch";
-import { ImportPanel } from "./DeliveryImportPage";
+import { DeliveryImportPreview, ImportPanel } from "./DeliveryImportPage";
 
 export function DeliveriesPage() {
   const { t } = useI18n();
   const nav = useNavigate();
   const canBook = useCan("RM-33");
   const { data, error } = useFetch<DeliveryListItem[]>("/deliveries");
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
+
+  if (previewFile) return <DeliveryImportPreview file={previewFile} onCancel={() => setPreviewFile(null)} />;
+
   return (
     <>
       <h1>{t("delivery.title")}</h1>
       {canBook && <p><button onClick={() => nav("/deliveries/new")}>{t("delivery.new")}</button></p>}
-      <ImportPanel />
+      <ImportPanel onPreview={setPreviewFile} />
       <h2>{t("import.deliveriesTitle")}</h2>
       {error && <p className="error">{error}</p>}
       {data && (

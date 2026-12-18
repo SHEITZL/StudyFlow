@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { usePrivileged } from "../auth";
+import { useCan, usePrivileged } from "../auth";
 import {
   send,
   type Assay,
@@ -18,10 +18,13 @@ import {
   type VersionEntry,
 } from "../api";
 import { useI18n } from "../i18n";
+import HelpColumnHeader from "../components/HelpColumnHeader";
+import StudySection from "../components/StudySection";
 import { useFetch } from "../useFetch";
 import DemandPanel from "./DemandPanel";
 import CoveragePanel from "./CoveragePanel";
 import MaterialsSection from "./MaterialsSection";
+import StudyStockReservations from "./StudyStockReservations";
 
 const TEXT_FIELDS: RunTextField[] = ["run_id", "block_id", "plan_lot", "timepoint", "condition", "instrument", "device_type"];
 const NUMBER_FIELDS: RunNumberField[] = [
@@ -29,6 +32,14 @@ const NUMBER_FIELDS: RunNumberField[] = [
   "calib_curves", "calib_points", "calib_replicates", "curve_controls", "cc_replicates",
 ];
 const TOTAL_ROWS: (keyof Totals)[] = ["samples", "positive_controls", "negative_controls", "calibrator", "curve_controls", "total"];
+
+type Section = "data" | "design" | "material" | "checks" | "history";
+type Phase = "draft" | "active" | "done";
+const DEFAULT_SECTIONS: Record<Phase, Section[]> = {
+  draft: ["data", "design"],
+  active: ["material"],
+  done: ["history"],
+};
 
 /** Nächste freie Run-ID der Form R<n>. */
 function nextRunId(runs: Run[]): string {
@@ -96,8 +107,13 @@ function ParamInput({ p, value, disabled, onChange }: {
 
 export default function StudyPage() {
   const { id } = useParams();
+  return <StudyDetail key={id} id={id!} />;
+}
+
+function StudyDetail({ id }: { id: string }) {
   const { t, tr } = useI18n();
   const privileged = usePrivileged();
+  const canReserve = useCan("RM-38");
   const nav = useNavigate();
   const { data: study, error, reload } = useFetch<Study>(`/studies/${id}`);
   const assays = useFetch<Assay[]>("/assays");
@@ -106,7 +122,8 @@ export default function StudyPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  const [sectionOverrides, setSectionOverrides] = useState<Partial<Record<Phase, Partial<Record<Section, boolean>>>>>({});
+  const header = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (study) {
@@ -115,13 +132,43 @@ export default function StudyPage() {
     }
   }, [study]);
 
-  const versions = useFetch<VersionEntry[]>(showHistory && study?.actions.can_view_versions ? `/studies/${id}/versions` : null);
-  const history = useFetch<StatusEvent[]>(showHistory ? `/studies/${id}/status-history` : null);
+  const phase: Phase = study?.status === "draft" || study?.status === "done" ? study.status : "active";
+  const sectionOpen = (section: Section) => sectionOverrides[phase]?.[section] ?? DEFAULT_SECTIONS[phase].includes(section);
+  const setSection = (section: Section, open: boolean) => {
+    setSectionOverrides((current) => ({ ...current, [phase]: { ...current[phase], [section]: open } }));
+  };
+  const sectionProps = (section: Section) => ({
+    id: `study-section-${section}`,
+    open: sectionOpen(section),
+    onToggle: () => setSection(section, !sectionOpen(section)),
+  });
+
+  const showHistory = sectionOpen("history");
+  const historyQuery = `?v=${study?.version}&status=${study?.status}`;
+  const versions = useFetch<VersionEntry[]>(showHistory && study?.actions.can_view_versions ? `/studies/${id}/versions${historyQuery}` : null);
+  const history = useFetch<StatusEvent[]>(showHistory ? `/studies/${id}/status-history${historyQuery}` : null);
 
   if (error) return <p className="error">{error}</p>;
   if (!study || !form) return <p>{t("common.loading")}</p>;
 
   const readOnly = !study.actions.can_edit;
+  const beforeStart = phase === "active" && study.status !== "running";
+  const startBlocked = beforeStart && !study.readiness.ready;
+  const closingBlockers = study.closing_blockers ?? [];
+  const issueCount = study.issues.length + Number(startBlocked) + closingBlockers.length;
+  const checksSummary = [
+    issueCount > 0 ? `${issueCount} ${t(issueCount === 1 ? "study.group.issue" : "study.group.issues")}` : "",
+    study.warnings.length > 0 ? `${study.warnings.length} ${t(study.warnings.length === 1 ? "study.group.warning" : "study.group.warnings")}` : "",
+  ].filter(Boolean).join(" · ");
+
+  const jumpToSection = (section: Section) => {
+    setSection(section, true);
+    const target = document.getElementById(`${sectionProps(section).id}-toggle`);
+    if (target) {
+      target.focus({ preventScroll: true });
+      window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - (header.current?.offsetHeight ?? 0) - 12 });
+    }
+  };
   const edit = (patch: Partial<Form>) => {
     setForm({ ...form, ...patch });
     setDirty(true);
@@ -231,22 +278,52 @@ export default function StudyPage() {
     return `${tr(`issue.${i.code}`)}${label ? `: ${label}` : ""}`;
   };
 
+  const primary = phase === "draft" ? "design_done" : study.status === "running" ? "done" : "running";
+  const transitions = [...study.actions.status_transitions].sort((a, b) => Number(b.to === primary) - Number(a.to === primary));
+
   return (
     <>
-      <p><button onClick={() => nav("/")}>{t("common.back")}</button></p>
-      <h1>
-        {study.code} <small>{tr(`status.${study.status}`)} · {t("study.version")} {study.version}</small>
-      </h1>
-      {readOnly && <p className="muted">{t("study.readonly")}</p>}
-      {study.archived_at && (
-        <p className="muted">
-          {t("study.archivedInfo")} {new Date(study.archived_at).toLocaleDateString()}
-          {study.archive_visible_until && `, ${t("study.visibleUntil")} ${new Date(study.archive_visible_until).toLocaleDateString()}`}
-        </p>
-      )}
+      <div className="study-heading" ref={header}>
+        <div className="study-heading-row">
+          <button type="button" className="study-secondary" onClick={() => nav("/")}>{t("common.back")}</button>
+          <h1>{study.code} <small>{tr(`status.${study.status}`)} · {t("study.version")} {study.version}</small></h1>
+          {phase === "draft" && <span>{t("study.group.startAfterDesign")}</span>}
+          {beforeStart && <span className={startBlocked ? "warn" : undefined}>{t(startBlocked ? "cover.notReady" : "cover.ready")}</span>}
+          {issueCount > 0 && (
+            <button type="button" className="study-secondary study-check-link" onClick={() => jumpToSection("checks")}>
+              {issueCount} {t(issueCount === 1 ? "study.group.issue" : "study.group.issues")} · {t("study.group.viewChecks")}
+            </button>
+          )}
+        </div>
+        {(!readOnly || transitions.length > 0 || study.actions.can_reopen) && (
+          <div className="study-heading-row">
+            {!readOnly && (
+              <>
+                <button type="button" disabled={!dirty} onClick={save}>{t("common.save")}</button>
+                {phase !== "draft" && dirty && (
+                  <input aria-label={t("study.reason")} placeholder={t("study.reason")} value={form.reason}
+                    onChange={(e) => edit({ reason: e.target.value })} />
+                )}
+              </>
+            )}
+            {transitions.map(({ to, reason_required }) => (
+              <button
+                type="button" key={to} className={to === primary ? undefined : "study-secondary"}
+                disabled={dirty || (to === "design_done" && study.issues.length > 0) || (to === "running" && startBlocked)
+                  || (to === "done" && closingBlockers.length > 0)}
+                onClick={() => changeStatus(to, reason_required)}
+              >
+                {transitionLabel(to, reason_required)}
+              </button>
+            ))}
+            {study.actions.can_reopen && <button type="button" disabled={dirty} onClick={reopen}>{t("study.reopenArchived")}</button>}
+          </div>
+        )}
+        {message && <p role={message.ok ? "status" : "alert"} className={message.ok ? undefined : "error"}>{message.text}</p>}
+      </div>
 
-      <section className="card">
-        <h2>{t("study.general")}</h2>
+      <StudySection title={t("study.group.data")} {...sectionProps("data")}>
+        {readOnly && <p className="muted">{t("study.readonly")}</p>}
         <div className="form">
           <label>
             {t("studies.template")}
@@ -287,140 +364,153 @@ export default function StudyPage() {
             <textarea disabled={readOnly} value={form.comment} onChange={(e) => edit({ comment: e.target.value })} />
           </label>
         </div>
-      </section>
+        {(study.actions.can_copy || study.actions.can_delete) && (
+          <p className="study-data-actions">
+            {study.actions.can_copy && <button type="button" className="study-secondary" onClick={copy}>{t("study.copy")}</button>}
+            {study.actions.can_delete && <button type="button" className="danger" onClick={remove}>{t("common.delete")}</button>}
+          </p>
+        )}
+      </StudySection>
 
-      {study.template.parameters.length > 0 && (
+      <StudySection title={t("study.group.design")} {...sectionProps("design")}>
+        {study.template.parameters.length > 0 && (
+          <section className="card">
+            <h3>{t("study.parameters")}</h3>
+            <div className="form">
+              {study.template.parameters.map((p) => (
+                <label key={p.key}>
+                  {p.label}{p.unit && ` (${p.unit})`}
+                  <ParamInput
+                    p={p}
+                    value={form.parameters[p.key]}
+                    disabled={readOnly}
+                    onChange={(v) => edit({ parameters: { ...form.parameters, [p.key]: v } })}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="card">
-          <h2>{t("study.parameters")}</h2>
-          <div className="form">
-            {study.template.parameters.map((p) => (
-              <label key={p.key}>
-                {p.label}{p.unit && ` (${p.unit})`}
-                <ParamInput
-                  p={p}
-                  value={form.parameters[p.key]}
-                  disabled={readOnly}
-                  onChange={(v) => edit({ parameters: { ...form.parameters, [p.key]: v } })}
-                />
-              </label>
-            ))}
+          <h3>{t("study.runs")}</h3>
+          <div className="scroll">
+            <table className="runs">
+              <thead>
+                <tr>
+                  {[...TEXT_FIELDS, ...NUMBER_FIELDS].map((f) => (
+                    <HelpColumnHeader key={f} help={tr(`runHelp.${f}`)}>{tr(`run.${f}`)}</HelpColumnHeader>
+                  ))}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {form.runs.map((r, i) => (
+                  <tr key={i}>
+                    {TEXT_FIELDS.map((f) => (
+                      <td key={f}>
+                        {f === "device_type" ? (
+                          <select
+                            disabled={readOnly} value={r.device_type}
+                            title={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? t("study.unknownDevice") : undefined}
+                            className={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? "error" : undefined}
+                            onChange={(e) => editRun(i, { device_type: e.target.value })}
+                          >
+                            <option value="">–</option>
+                            {r.device_type && deviceTypes.data && !knownDevice(r.device_type) && (
+                              <option value={r.device_type}>{r.device_type} ({t("study.unknownDevice")})</option>
+                            )}
+                            {forAssay.map((d) => <option key={d.device_type} value={d.device_type}>{d.device_type}</option>)}
+                            {otherDevices.map((d) => (
+                              <option key={d.device_type} value={d.device_type}>
+                                {d.device_type}{form.assay_id !== null ? ` (${t("study.noSetForAssay")})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input disabled={readOnly} value={r[f]} onChange={(e) => editRun(i, { [f]: e.target.value } as Partial<Run>)} />
+                        )}
+                      </td>
+                    ))}
+                    {NUMBER_FIELDS.map((f) => (
+                      <td key={f}>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          disabled={readOnly}
+                          className="narrow"
+                          value={r[f] ?? ""}
+                          onChange={(e) => editRun(i, { [f]: e.target.value === "" ? null : Number(e.target.value) } as Partial<Run>)}
+                        />
+                      </td>
+                    ))}
+                    <td className="actions-cell">
+                      {!readOnly && (
+                        <>
+                          <button onClick={() => copyRun(i)}>{t("study.copyRun")}</button>
+                          <button onClick={() => edit({ runs: form.runs.filter((_, j) => j !== i) })}>{t("common.remove")}</button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+          {!readOnly && <p><button onClick={addRun}>{t("study.addRun")}</button></p>}
         </section>
-      )}
 
-      <section className="card">
-        <h2>{t("study.runs")}</h2>
-        <div className="scroll">
-          <table className="runs">
+        <MaterialsSection
+          studyId={study.id}
+          assayId={form.assay_id}
+          savedAssayId={study.assay_id}
+          assayCodes={Object.fromEntries((assays.data ?? []).map((a) => [a.id, a.code]))}
+          foreignMaterials={study.warnings.some((w) => w.code === "material.other_assay")}
+          materials={form.materials}
+          deviceTypes={[...new Set(form.runs.map((r) => r.device_type).filter(Boolean))]}
+          planLots={[...new Set(form.runs.map((r) => r.plan_lot || "Lot 1"))]}
+          readOnly={readOnly}
+          onChange={(materials) => edit({ materials })}
+        />
+
+        <section className="card">
+          <h3>{t("study.totals")}{dirty && " *"}</h3>
+          <table>
             <thead>
               <tr>
-                {[...TEXT_FIELDS, ...NUMBER_FIELDS].map((f) => (
-                  <th key={f} title={tr(`runHelp.${f}`)}>{tr(`run.${f}`)}<span className="help">ⓘ</span></th>
-                ))}
                 <th />
+                <th className="num">{t("det.total")}</th>
+                {Object.keys(study.totals_by_device_type).map((d) => (
+                  <th key={d} className="num">{d || "–"}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {form.runs.map((r, i) => (
-                <tr key={i}>
-                  {TEXT_FIELDS.map((f) => (
-                    <td key={f}>
-                      {f === "device_type" ? (
-                        <select
-                          disabled={readOnly} value={r.device_type}
-                          title={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? t("study.unknownDevice") : undefined}
-                          className={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? "error" : undefined}
-                          onChange={(e) => editRun(i, { device_type: e.target.value })}
-                        >
-                          <option value="">–</option>
-                          {r.device_type && deviceTypes.data && !knownDevice(r.device_type) && (
-                            <option value={r.device_type}>{r.device_type} ({t("study.unknownDevice")})</option>
-                          )}
-                          {forAssay.map((d) => <option key={d.device_type} value={d.device_type}>{d.device_type}</option>)}
-                          {otherDevices.map((d) => (
-                            <option key={d.device_type} value={d.device_type}>
-                              {d.device_type}{form.assay_id !== null ? ` (${t("study.noSetForAssay")})` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input disabled={readOnly} value={r[f]} onChange={(e) => editRun(i, { [f]: e.target.value } as Partial<Run>)} />
-                      )}
-                    </td>
+              {TOTAL_ROWS.map((k) => (
+                <tr key={k} className={k === "total" ? "total" : undefined}>
+                  <td>{tr(`det.${k}`)}</td>
+                  <td className="num">{study.totals[k]}</td>
+                  {Object.values(study.totals_by_device_type).map((tot, i) => (
+                    <td key={i} className="num">{tot[k]}</td>
                   ))}
-                  {NUMBER_FIELDS.map((f) => (
-                    <td key={f}>
-                      <input
-                        type="number"
-                        min={0}
-                        step={1}
-                        disabled={readOnly}
-                        className="narrow"
-                        value={r[f] ?? ""}
-                        onChange={(e) => editRun(i, { [f]: e.target.value === "" ? null : Number(e.target.value) } as Partial<Run>)}
-                      />
-                    </td>
-                  ))}
-                  <td className="actions-cell">
-                    {!readOnly && (
-                      <>
-                        <button onClick={() => copyRun(i)}>{t("study.copyRun")}</button>
-                        <button onClick={() => edit({ runs: form.runs.filter((_, j) => j !== i) })}>{t("common.remove")}</button>
-                      </>
-                    )}
-                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-        {!readOnly && <p><button onClick={addRun}>{t("study.addRun")}</button></p>}
-      </section>
+        </section>
+      </StudySection>
 
-      <MaterialsSection
-        studyId={study.id}
-        assayId={form.assay_id}
-        savedAssayId={study.assay_id}
-        assayCodes={Object.fromEntries((assays.data ?? []).map((a) => [a.id, a.code]))}
-        foreignMaterials={study.warnings.some((w) => w.code === "material.other_assay")}
-        materials={form.materials}
-        deviceTypes={[...new Set(form.runs.map((r) => r.device_type).filter(Boolean))]}
-        planLots={[...new Set(form.runs.map((r) => r.plan_lot || "Lot 1"))]}
-        readOnly={readOnly}
-        onChange={(materials) => edit({ materials })}
-      />
+      <StudySection title={t("study.group.material")} {...sectionProps("material")}>
+        <DemandPanel studyId={study.id} version={study.version} dirty={dirty} />
+        {canReserve && study.status !== "draft" && study.status !== "done" && (
+          <StudyStockReservations key={`${study.id}-${study.version}`} studyId={study.id} version={study.version} dirty={dirty} onReserved={reload} />
+        )}
+        {study.status !== "draft" && <CoveragePanel readiness={study.readiness} materialStatus={study.material_status} />}
+      </StudySection>
 
-      <section className="card">
-        <h2>{t("study.totals")}{dirty && " *"}</h2>
-        <table>
-          <thead>
-            <tr>
-              <th />
-              <th className="num">{t("det.total")}</th>
-              {Object.keys(study.totals_by_device_type).map((d) => (
-                <th key={d} className="num">{d || "–"}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {TOTAL_ROWS.map((k) => (
-              <tr key={k} className={k === "total" ? "total" : undefined}>
-                <td>{tr(`det.${k}`)}</td>
-                <td className="num">{study.totals[k]}</td>
-                {Object.values(study.totals_by_device_type).map((tot, i) => (
-                  <td key={i} className="num">{tot[k]}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <DemandPanel studyId={study.id} version={study.version} dirty={dirty} />
-      {study.status !== "draft" && <CoveragePanel readiness={study.readiness} materialStatus={study.material_status} />}
-
-      <section className="card">
-        <h2>{t("study.issues")}</h2>
+      <StudySection title={t("study.group.checks")} summary={checksSummary} {...sectionProps("checks")}>
+        <h3>{t("study.issues")}</h3>
         {study.issues.length === 0 ? (
           <p>{t("study.complete")}</p>
         ) : (
@@ -428,72 +518,77 @@ export default function StudyPage() {
             {study.issues.map((i, n) => <li key={n}>{issueText(i)}</li>)}
           </ul>
         )}
+        {startBlocked && (
+          <p className="warn">
+            {t("cover.notReady")}.{" "}
+            <button type="button" className="study-secondary" onClick={() => jumpToSection("material")}>{t("study.group.viewMaterial")}</button>
+          </p>
+        )}
+        {closingBlockers.length > 0 && (
+          <>
+            <h3>{t("study.group.closingBlocked")}</h3>
+            <ul className="items">
+              {closingBlockers.map((blocker) => "result_rows" in blocker ? (
+                <li key="result-rows">{t("study.group.openResults")}: {blocker.result_rows}</li>
+              ) : (
+                <li key={blocker.order_line_id}>
+                  {t("study.group.openOrder")}: {blocker.article_no} · {blocker.plan_lot} · {blocker.open_units}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {study.warnings.length > 0 && (
           <>
-            <h2>{t("study.warnings")}</h2>
+            <h3>{t("study.warnings")}</h3>
             <ul className="items warn">
               {study.warnings.map((i, n) => <li key={n}>{issueText(i)}</li>)}
             </ul>
           </>
         )}
-      </section>
+      </StudySection>
 
-      {message && <p className={message.ok ? undefined : "error"}>{message.text}</p>}
-      <div className="toolbar">
-        {!readOnly && (
+      <StudySection title={t("study.group.history")} {...sectionProps("history")}>
+        {study.archived_at && (
+          <p className="muted">
+            {t("study.archivedInfo")} {new Date(study.archived_at).toLocaleDateString()}
+            {study.archive_visible_until && `, ${t("study.visibleUntil")} ${new Date(study.archive_visible_until).toLocaleDateString()}`}
+          </p>
+        )}
+        <h3>{t("study.statusHistory")}</h3>
+        {history.error && <p className="error">{history.error}</p>}
+        <table>
+          <tbody>
+            {history.data?.map((e, i) => (
+              <tr key={i}>
+                <td>{new Date(e.ts).toLocaleString()}</td>
+                <td>{e.actor}</td>
+                <td>{e.from ? tr(`status.${e.from}`) : "–"} → {tr(`status.${e.to}`)}</td>
+                <td>{t("study.version")} {e.study_version}</td>
+                <td>{e.reason}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {study.actions.can_view_versions && (
           <>
-            {study.status !== "draft" && (
-              <input className="wideinput" placeholder={t("study.reason")} value={form.reason} onChange={(e) => edit({ reason: e.target.value })} />
-            )}
-            <button disabled={!dirty} onClick={save}>{t("common.save")}</button>
+            <h3>{t("study.versions")}</h3>
+            {versions.error && <p className="error">{versions.error}</p>}
+            <table>
+              <tbody>
+                {versions.data?.map((v) => (
+                  <tr key={v.version}>
+                    <td>{v.version}</td>
+                    <td>{new Date(v.ts).toLocaleString()}</td>
+                    <td>{v.actor}</td>
+                    <td>{v.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </>
         )}
-        {study.actions.status_transitions.map(({ to, reason_required }) => (
-          <button key={to} disabled={dirty} onClick={() => changeStatus(to, reason_required)}>
-            {transitionLabel(to, reason_required)}
-          </button>
-        ))}
-        {study.actions.can_reopen && <button disabled={dirty} onClick={reopen}>{t("study.reopenArchived")}</button>}
-        {study.actions.can_copy && <button onClick={copy}>{t("study.copy")}</button>}
-        {study.actions.can_delete && <button className="danger" onClick={remove}>{t("common.delete")}</button>}
-        <button onClick={() => setShowHistory(!showHistory)}>{t("study.statusHistory")}</button>
-      </div>
-
-      {showHistory && (
-        <section className="card">
-          <h2>{t("study.statusHistory")}</h2>
-          <table>
-            <tbody>
-              {history.data?.map((e, i) => (
-                <tr key={i}>
-                  <td>{new Date(e.ts).toLocaleString()}</td>
-                  <td>{e.actor}</td>
-                  <td>{e.from ? tr(`status.${e.from}`) : "–"} → {tr(`status.${e.to}`)}</td>
-                  <td>{t("study.version")} {e.study_version}</td>
-                  <td>{e.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {versions.data && (
-            <>
-              <h2>{t("study.versions")}</h2>
-              <table>
-                <tbody>
-                  {versions.data.map((v) => (
-                    <tr key={v.version}>
-                      <td>{v.version}</td>
-                      <td>{new Date(v.ts).toLocaleString()}</td>
-                      <td>{v.actor}</td>
-                      <td>{v.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </section>
-      )}
+      </StudySection>
     </>
   );
 }

@@ -411,13 +411,20 @@ def correct_batch(batch_id: int, body: BatchPatch, db: Session = Depends(get_db)
     return {**_batches_out(db, [batch], date.today())[0], "notify_owners": notify}
 
 
-class AssignBody(BaseModel):
+class Assignment(BaseModel):
     batch_id: int
-    study_id: int
     plan_lot: str = Field(min_length=1, max_length=50)
     device_type: str = Field(default="", max_length=50)
     units: Qty  # Materialeinheiten
     reason: str = ""
+
+
+class AssignBody(Assignment):
+    study_id: int
+
+
+class ReservationBody(Assignment):
+    article_id: int
 
 
 def _get_batch(db: Session, batch_id: int) -> Batch:
@@ -427,14 +434,20 @@ def _get_batch(db: Session, batch_id: int) -> Batch:
     return batch
 
 
-@stock_router.post("/assign", status_code=201)
-def assign_stock(body: AssignBody, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """Reserviert freien Bestand verbindlich für eine Studie (RM-38, RM-40); erst danach deckt er den Bedarf (URS-020)."""
-    study = load_study(db, body.study_id, user)
-    _check("RM-38", user)
+def _assignment_study(db: Session, study_id: int, user: User) -> Study:
+    study = load_study(db, study_id, user)
     if study.status in (StudyStatus.DRAFT.value, StudyStatus.DONE.value):
         raise HTTPException(422, {"code": "study_status"})
-    batch = _get_batch(db, body.batch_id)
+    return study
+
+
+def _lock_stock_for_reservation(db: Session) -> None:
+    # SQLite serialisiert die Mengenprüfung und die anschließende Journalbuchung.
+    if db.get_bind().dialect.name == "sqlite":
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _save_assignment(db: Session, user: User, study: Study, batch: Batch, body: Assignment) -> dict:
     try:
         m = stock.assign(db, user.username, batch, study, body.plan_lot, body.device_type, body.units, reason=body.reason)
     except StockError as exc:
@@ -444,6 +457,44 @@ def assign_stock(body: AssignBody, db: Session = Depends(get_db), user: User = D
     _refresh(db, {study.id}, user.username)
     db.commit()
     return {"movement_id": m.id}
+
+
+@stock_router.post("/assign", status_code=201)
+def assign_stock(body: AssignBody, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Reserviert freien Bestand verbindlich für eine Studie (RM-38, RM-40)."""
+    _check("RM-38", user)
+    _lock_stock_for_reservation(db)
+    study = _assignment_study(db, body.study_id, user)
+    return _save_assignment(db, user, study, _get_batch(db, body.batch_id), body)
+
+
+@stock_router.get("/studies/{study_id}/reservations")
+def reservation_options(study_id: int, db: Session = Depends(get_db), user: User = Depends(require("RM-38"))):
+    study = _assignment_study(db, study_id, user)
+    return stock.to_json(stock.reservation_options(db, study, date.today()))
+
+
+@stock_router.post("/studies/{study_id}/reservations", status_code=201)
+def reserve_for_demand(
+    study_id: int, body: ReservationBody, db: Session = Depends(get_db), user: User = Depends(require("RM-38")),
+):
+    _lock_stock_for_reservation(db)
+    study = _assignment_study(db, study_id, user)
+    batch = _get_batch(db, body.batch_id)
+    if batch.article_id != body.article_id:
+        raise _fail(StockError("reservation_article_mismatch"))
+    today = date.today()
+    needed = stock.reservation_date(study, today)
+    if batch.expiry_date < needed:
+        raise _fail(StockError("expired", expiry=batch.expiry_date.isoformat(), needed=needed.isoformat()))
+    line = next(
+        (line for line in stock.reservation_lines(db, study, today)
+         if (line["article_id"], line["device_type"], line["plan_lot"]) == (body.article_id, body.device_type, body.plan_lot)),
+        None,
+    )
+    if line is None or body.units > line["missing_units"]:
+        raise _fail(StockError("reservation_exceeds_need"))
+    return _save_assignment(db, user, study, batch, body)
 
 
 @stock_router.post("/release", status_code=201)

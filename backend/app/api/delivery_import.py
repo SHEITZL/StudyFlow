@@ -1,9 +1,12 @@
+from base64 import b64decode
+from binascii import Error as Base64Error
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.stock import _check, _f, _refresh
@@ -68,7 +71,8 @@ def row_json(db: Session, row: DeliveryImportRow) -> dict:
     if row.delivery_line_id:
         delivery_no = db.get(DeliveryLine, row.delivery_line_id).delivery.delivery_no
     return {
-        "id": row.id, "row_no": row.row_no, "status": row.status, "source": row.source, "data": row.data,
+        "id": row.id if row.id is not None else row.row_no,
+        "row_no": row.row_no, "status": row.status, "source": row.source, "data": row.data,
         "position": position,
         "article": {
             "id": art.id, "article_no": art.article_no, "name": art.name, "dual_lot": art.dual_lot,
@@ -138,13 +142,11 @@ async def upload(
         raise HTTPException(413, {"code": "file_invalid"})
     content = await request.body()
     try:
-        imp = svc.import_form(db, user.username, filename, content)
+        imp = svc.parse_form(db, user.username, filename, content)
+        return _save_import(db, user, imp)
     except svc.FormError as exc:
         db.rollback()
         raise _fail(exc) from exc
-    audit.record(db, user.username, "create", "delivery_import", imp.id, new={"filename": imp.filename, "rows": len(imp.rows)})
-    db.commit()
-    return import_json(db, imp)
 
 
 @router.get("/delivery-imports")
@@ -174,23 +176,88 @@ class RowPatch(BaseModel):
     ignore: bool | None = None
 
 
+class PreviewIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(max_length=4 * ((svc.MAX_FILE_BYTES + 2) // 3))
+    changes: dict[int, RowPatch] = Field(default_factory=dict, max_length=svc.MAX_ROWS)
+
+
+def _apply_row_patch(db: Session, user: User, row: DeliveryImportRow, patch: RowPatch) -> None:
+    if patch.data is not None or patch.ignore is not None:
+        _check("RM-33", user)
+    if patch.allocations is not None or patch.confirm_allocations:
+        _check("RM-35", user)
+    svc.update_row(
+        db, user.username, row, data=patch.data,
+        allocations=[a.model_dump() for a in patch.allocations] if patch.allocations is not None else None,
+        confirm=patch.confirm_allocations, ignore=patch.ignore,
+    )
+
+
+def _prepare_import(db: Session, user: User, body: PreviewIn) -> DeliveryImport:
+    try:
+        content = b64decode(body.content, validate=True)
+    except (Base64Error, ValueError):
+        raise svc.FormError("file_invalid") from None
+    imp = svc.parse_form(db, user.username, body.filename, content)
+    rows = {r.row_no: r for r in imp.rows}
+    for row_no, patch in body.changes.items():
+        if row_no not in rows:
+            raise svc.FormError("row_not_found", row_no=row_no)
+        _apply_row_patch(db, user, rows[row_no], patch)
+    return imp
+
+
+def _save_import(db: Session, user: User, imp: DeliveryImport) -> dict:
+    digest = imp.file_hash
+    db.add(imp)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        svc.check_file_duplicate(db, digest)
+        raise
+    result = import_json(db, imp)
+    audit.record(db, user.username, "create", "delivery_import", imp.id, new={"filename": imp.filename, "rows": len(imp.rows)})
+    db.commit()
+    return result
+
+
+@router.post("/delivery-imports/preview")
+def preview(
+    body: PreviewIn, db: Session = Depends(get_db), user: User = Depends(current_user), row_no: int | None = None,
+):
+    _check("RM-33", user)
+    try:
+        imp = _prepare_import(db, user, body)
+        rows = [r for r in imp.rows if row_no is None or r.row_no == row_no]
+        if not rows:
+            raise svc.FormError("row_not_found", row_no=row_no)
+        return {"filename": imp.filename, "form_no": imp.form.form_no if imp.form else None,
+                "items": [row_json(db, row) for row in rows]}
+    except svc.FormError as exc:
+        raise _fail(exc) from exc
+
+
+@router.post("/delivery-imports/confirm", status_code=201)
+def confirm_import(body: PreviewIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    _check("RM-33", user)
+    try:
+        return _save_import(db, user, _prepare_import(db, user, body))
+    except svc.FormError as exc:
+        db.rollback()
+        raise _fail(exc) from exc
+
+
 @router.patch("/delivery-imports/{import_id}/rows/{row_id}")
 def patch_row(import_id: int, row_id: int, body: RowPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     imp = _load(db, import_id)
     row = next((r for r in imp.rows if r.id == row_id), None)
     if row is None:
         raise HTTPException(404, "Zeile nicht gefunden")
-    if body.data is not None or body.ignore is not None:
-        _check("RM-33", user)
-    if body.allocations is not None or body.confirm_allocations:
-        _check("RM-35", user)
     old = {"data": row.data, "allocations": row.allocations, "status": row.status}
     try:
-        svc.update_row(
-            db, user.username, row, data=body.data,
-            allocations=[a.model_dump() for a in body.allocations] if body.allocations is not None else None,
-            confirm=body.confirm_allocations, ignore=body.ignore,
-        )
+        _apply_row_patch(db, user, row, body)
     except svc.FormError as exc:
         db.rollback()
         raise _fail(exc) from exc

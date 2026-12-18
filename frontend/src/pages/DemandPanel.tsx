@@ -27,7 +27,7 @@ export default function DemandPanel({ studyId, version, dirty }: { studyId: numb
 
   return (
     <section className="card">
-      <h2>{t("demand.title")}{dirty && " *"}</h2>
+      <h3>{t("demand.title")}{dirty && " *"}</h3>
       <p className="muted">{t("demand.saved")}</p>
       {data.issues.length > 0 && (
         <>

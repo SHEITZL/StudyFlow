@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 
 export function useFetch<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
+  const [result, setResult] = useState<{ path: string; data: T } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -11,7 +11,7 @@ export function useFetch<T>(path: string | null) {
     let cancelled = false;
     setError(null);
     api<T>(path)
-      .then((d) => !cancelled && setData(d))
+      .then((data) => !cancelled && setResult({ path, data }))
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
@@ -19,5 +19,5 @@ export function useFetch<T>(path: string | null) {
   }, [path, tick]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { data, error, reload };
+  return { data: result?.data ?? null, dataPath: result?.path ?? null, error, reload };
 }

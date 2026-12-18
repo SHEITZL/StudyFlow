@@ -1,3 +1,4 @@
+from base64 import b64encode
 from datetime import date
 from io import BytesIO
 
@@ -87,6 +88,53 @@ def test_form_needs_a_sent_order_with_open_quantity(client, env):  # noqa: F811
 
 
 # --- Import und Buchung ---------------------------------------------------------------------------
+
+
+def test_preview_edits_can_be_discarded_and_the_same_file_can_be_confirmed(client, env):  # noqa: F811
+    study = make_study(client, env)
+    order = sent_order(client, env, study)
+    content = fill(new_form(client).content, {FIRST: delivery()})
+    payload = {"filename": "lieferung.xlsx", "content": b64encode(content).decode("ascii")}
+    preview_url = "/api/delivery-imports/preview"
+    confirm_url = "/api/delivery-imports/confirm"
+
+    def assert_no_import():
+        assert client.get("/api/delivery-imports").json() == []
+        assert client.get("/api/open-assignments").json()["kpis"]["delivery_imports"] == 0
+        assert client.get("/api/audit", params={"entity_type": "delivery_import"}).json() == []
+        assert client.get("/api/deliveries").json() == []
+        assert client.get("/api/stock/batches").json() == []
+
+    original = client.post(preview_url, json=payload)
+    assert original.status_code == 200, original.text
+    assert original.json()["items"][0]["data"]["lot_fr"] == "FR-1"
+    edited = {
+        **payload,
+        "changes": {FIRST: {"data": {"lot_fr": "FR-EDIT", "quantity": "4"},
+                            "allocations": [{"order_line_id": order["lines"][0]["id"], "quantity": 3}]}},
+    }
+    checked = client.post(preview_url, params={"row_no": FIRST}, json=edited)
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["items"][0]["data"]["lot_fr"] == "FR-EDIT"
+    assert checked.json()["items"][0]["surplus"] == 1
+    assert_no_import()
+
+    reopened = client.post(preview_url, json=payload)
+    assert reopened.json() == original.json()
+    invalid = client.post(confirm_url, json={**payload, "changes": {FIRST + 1: {"ignore": True}}})
+    assert invalid.status_code == 422 and invalid.json()["detail"]["code"] == "row_not_found"
+    assert_no_import()
+
+    accepted = client.post(confirm_url, json=edited)
+    assert accepted.status_code == 201, accepted.text
+    row = accepted.json()["items"][0]
+    assert row["source"]["lot_fr"] == "FR-1"
+    assert row["data"]["lot_fr"] == "FR-EDIT" and row["surplus"] == 1 and row["confirmed"]
+    assert client.get("/api/stock/batches").json() == []
+    duplicate = client.post(confirm_url, json=edited)
+    assert duplicate.status_code == 409 and duplicate.json()["detail"]["import_id"] == accepted.json()["id"]
+    assert book(client, accepted.json()).status_code == 200
+    assert client.get("/api/stock/batches").json()[0]["physical"] == 4
 
 
 def test_filled_form_is_imported_checked_and_booked(client, env):  # noqa: F811

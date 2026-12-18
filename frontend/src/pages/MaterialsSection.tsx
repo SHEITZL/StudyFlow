@@ -87,7 +87,7 @@ export default function MaterialsSection({
 
   return (
     <section className="card">
-      <h2>{t("material.title")}</h2>
+      <h3>{t("material.title")}</h3>
 
       {testChanged && !switching && (
         <p className="warn">

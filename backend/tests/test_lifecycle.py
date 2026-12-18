@@ -156,11 +156,17 @@ def test_expired_archive_is_only_visible_to_privileged_users_everywhere(client, 
     assert client.get(f"/api/studies/{sid}/versions/1", headers=user_headers).status_code in (403, 404)
     assert client.get("/api/studies", params={"archive": "all", "q": "S1"}, headers=user_headers).json() == []
     assert client.get("/api/studies/summary", params={"archive": "all"}, headers=user_headers).json()["studies"] == 0
+    assert client.get("/api/studies/filter-options", params={"status": "done"}, headers=user_headers).json() == {
+        "studies": [], "owners": [], "device_types": [],
+    }
+    assert client.get("/api/studies", params={"archive": "all", "study_id": sid}, headers=user_headers).json() == []
     assert client.delete(f"/api/studies/{sid}", headers=user_headers).status_code == 404
     assert client.post(f"/api/studies/{sid}/copy", json={"code": "C"}, headers=user_headers).status_code == 404
 
     assert get(client, sid).status_code == 200  # Admin sieht es weiterhin
     assert len(client.get("/api/studies", params={"archive": "archived"}).json()) == 1
+    options = client.get("/api/studies/filter-options", params={"archive": "archived"}).json()
+    assert [option["id"] for option in options["studies"]] == [sid]
 
 
 def test_reopen_is_privileged_confirmed_and_needs_a_reason(client, env, user_headers):
@@ -256,6 +262,26 @@ def test_summary_counts_follow_the_filter_selection(client, env):
 def test_summary_is_available_to_plain_users(client, env, user_headers):
     make_study(client, env, complete=False)
     assert client.get("/api/studies/summary", headers=user_headers).json()["studies"] == 1
+
+
+def test_study_filter_options_match_scope_and_selection_filters_list_and_summary(client, env, user_headers):
+    a = start(client, env, code="A-1")
+    b = make_study(client, env, code="A-10", headers=user_headers)
+    options = client.get("/api/studies/filter-options", headers=user_headers).json()
+    assert [(s["id"], s["code"], s["assay_code"]) for s in options["studies"]] == [
+        (a["id"], "A-1", "70"), (b["id"], "A-10", "70"),
+    ]
+    assert set(options["owners"]) == {ADMIN.upper(), NORMAL.upper()}
+    assert options["device_types"] == ["Phadia 2.0"]
+    scoped = client.get("/api/studies/filter-options", params={"archive": "archived", "status": "draft"}).json()
+    assert [s["id"] for s in scoped["studies"]] == [b["id"]] and scoped["owners"] == [NORMAL.upper()]
+
+    params = {"study_id": a["id"], "owner": ADMIN, "device_type": "Phadia 2.0"}
+    assert [s["id"] for s in client.get("/api/studies", params=params).json()] == [a["id"]]
+    assert client.get("/api/studies/summary", params=params).json()["studies"] == 1
+    params["owner"] = NORMAL
+    assert client.get("/api/studies", params=params).json() == []
+    assert client.get("/api/studies/summary", params=params).json()["studies"] == 0
 
 
 def test_study_filter_rejects_invalid_values(client):
