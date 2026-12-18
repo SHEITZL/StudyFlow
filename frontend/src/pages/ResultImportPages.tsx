@@ -205,6 +205,7 @@ export function ResultImportPage() {
   const options = useFetch<StudyOption[]>(canUpload ? "/result-imports/study-options" : null);
   const [detail, setDetail] = useState<ResultImportDetail | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
+  const [ignoring, setIgnoring] = useState(false);
   const [target, setTarget] = useState({ study: "", run: "" });
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const current = detail ?? data;
@@ -238,9 +239,40 @@ export function ResultImportPage() {
     if (reason) void run(() => send<ResultImportDetail>("POST", `${path}/rows/${row.id}/reverse`, { reason }));
   };
   const openRows = current.rows.filter((r) => r.status === "open");
-  const toggle = (rowId: number, on: boolean) => setSelected(on ? [...selected, rowId] : selected.filter((x) => x !== rowId));
+  const selectedIds = new Set(selected);
+  const selectedOpen = openRows.filter((r) => selectedIds.has(r.id));
+  const selectedIgnored = current.rows.filter((r) => r.status === "ignored" && selectedIds.has(r.id));
+  const allOpenSelected = openRows.length > 0 && selectedOpen.length === openRows.length;
+  const someOpenSelected = selectedOpen.length > 0 && !allOpenSelected;
+  const toggle = (rowId: number, on: boolean) =>
+    setSelected((previous) => on ? [...previous, rowId] : previous.filter((x) => x !== rowId));
+  const toggleAllOpen = (checked: boolean) => {
+    if (checked) setSelected(openRows.map((r) => r.id));
+    else {
+      const openIds = new Set(openRows.map((r) => r.id));
+      setSelected((previous) => previous.filter((id) => !openIds.has(id)));
+    }
+  };
+  const ignoreSelected = async () => {
+    if (ignoring || selectedOpen.length === 0) return;
+    setIgnoring(true);
+    try {
+      await run(async () => {
+        const updated = await send<ResultImportDetail>("PATCH", `${path}/rows`, {
+          row_ids: selectedOpen.map((r) => r.id), ignore: true,
+        });
+        setSelected([]);
+        return updated;
+      });
+    } finally {
+      setIgnoring(false);
+    }
+  };
   const u = current.unresolved;
   const hasUnresolved = u.test.length + u.type.length + u.lot.length > 0;
+  const ignoreLabel = selectedOpen.length === 0 ? t("result.ignore")
+    : selectedOpen.length === 1 ? t("result.ignoreOne")
+      : t("result.ignoreMultiple").replace("{count}", String(selectedOpen.length));
 
   return (
     <>
@@ -312,40 +344,51 @@ export function ResultImportPage() {
         </section>
       )}
 
-      {canUpload && openRows.length > 0 && (
+      {canUpload && (openRows.length > 0 || current.counts.ignored > 0) && (
         <section className="card form">
-          <label>
-            {t("result.study")}
-            <select value={target.study} onChange={(e) => setTarget({ study: e.target.value, run: "" })}>
-              <option value="" />
-              {[...studies.values()].map((s) => <option key={s.id} value={s.id}>{s.code}</option>)}
-            </select>
-          </label>
-          <label>
-            {t("result.run")}
-            <select value={target.run} onChange={(e) => setTarget({ ...target, run: e.target.value })}>
-              <option value="" />
-              {(targetStudy?.runs ?? []).map((r) => <option key={r.run_id} value={r.run_id}>{r.run_id} · {r.plan_lot} · {r.device_type}</option>)}
-            </select>
-          </label>
+          {openRows.length > 0 && (
+            <>
+              <label>
+                {t("result.study")}
+                <select value={target.study} onChange={(e) => setTarget({ study: e.target.value, run: "" })}>
+                  <option value="" />
+                  {[...studies.values()].map((s) => <option key={s.id} value={s.id}>{s.code}</option>)}
+                </select>
+              </label>
+              <label>
+                {t("result.run")}
+                <select value={target.run} onChange={(e) => setTarget({ ...target, run: e.target.value })}>
+                  <option value="" />
+                  {(targetStudy?.runs ?? []).map((r) => <option key={r.run_id} value={r.run_id}>{r.run_id} · {r.plan_lot} · {r.device_type}</option>)}
+                </select>
+              </label>
+            </>
+          )}
           <div className="actions">
-            <button
-              disabled={!target.study && !target.run}
-              onClick={() => assign({ row_ids: selected.length ? selected : null, study_id: target.study ? Number(target.study) : null, run_id: target.run || null })}
-            >
-              {t("result.assignTo")}: {selected.length ? `${selected.length} ${t("result.selected")}` : t("result.allOpen")}
-            </button>
-            <button disabled={selected.length === 0} onClick={() => assign({ row_ids: selected, ignore: true })}>{t("result.ignore")}</button>
-            <button disabled={selected.length === 0} onClick={() => assign({ row_ids: selected, ignore: false })}>{t("result.reopen")}</button>
+            {openRows.length > 0 && (
+              <>
+                <button
+                  disabled={ignoring || (!target.study && !target.run)}
+                  onClick={() => assign({ row_ids: selected.length ? selected : null, study_id: target.study ? Number(target.study) : null, run_id: target.run || null })}
+                >
+                  {t("result.assignTo")}: {selected.length ? `${selected.length} ${t("result.selected")}` : t("result.allOpen")}
+                </button>
+                <button disabled={ignoring || selectedOpen.length === 0} onClick={ignoreSelected}>{ignoreLabel}</button>
+              </>
+            )}
+            {current.counts.ignored > 0 && (
+              <button disabled={ignoring || selectedIgnored.length === 0}
+                onClick={() => assign({ row_ids: selectedIgnored.map((r) => r.id), ignore: false })}>{t("result.reopen")}</button>
+            )}
           </div>
         </section>
       )}
 
       {canUpload && openRows.length > 0 && (
         <p className="toolbar">
-          <button disabled={selected.length === 0} onClick={() => book(selected)}>{t("result.bookSelected")}</button>
-          <button disabled={current.counts.ready === 0} onClick={() => book(null)}>{t("result.bookReady")} ({current.counts.ready})</button>
-          <button onClick={reload}>↻</button>
+          <button disabled={ignoring || selected.length === 0} onClick={() => book(selected)}>{t("result.bookSelected")}</button>
+          <button disabled={ignoring || current.counts.ready === 0} onClick={() => book(null)}>{t("result.bookReady")} ({current.counts.ready})</button>
+          <button disabled={ignoring} onClick={reload}>↻</button>
         </p>
       )}
 
@@ -353,7 +396,16 @@ export function ResultImportPage() {
         <table>
           <thead>
             <tr>
-              <th />
+              <th scope="col">
+                {canUpload && (
+                  <input
+                    type="checkbox" checked={allOpenSelected} disabled={ignoring || openRows.length === 0}
+                    aria-label={t("result.selectAllOpen")} title={t("result.selectAllOpen")}
+                    ref={(input) => { if (input) input.indeterminate = someOpenSelected; }}
+                    onChange={(e) => toggleAllOpen(e.target.checked)}
+                  />
+                )}
+              </th>
               <th>{t("result.seq")}</th>
               <th>{t("result.time")}</th>
               <th>{t("result.sample")}</th>
@@ -369,7 +421,7 @@ export function ResultImportPage() {
           <tbody>
             {current.rows.map((r) => (
               <tr key={r.id} className={r.status === "open" ? undefined : "muted"}>
-                <td>{r.status !== "booked" && <input type="checkbox" checked={selected.includes(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />}</td>
+                <td>{r.status !== "booked" && <input type="checkbox" checked={selectedIds.has(r.id)} disabled={ignoring} onChange={(e) => toggle(r.id, e.target.checked)} />}</td>
                 <td>{r.seq}</td>
                 <td>{r.source.MeasTime}</td>
                 <td>{r.source.Sample}</td>

@@ -82,7 +82,7 @@ input:disabled, select:disabled, textarea:disabled { background: #eef1f5; color:
 .chip { display: inline-flex; align-items: center; background: #eaeff5; border-radius: 10px; padding: 0.1rem 0.2rem 0.1rem 0.5rem; font-size: 0.85rem; }
 .chip button { padding: 0 0.3rem; background: transparent; border: none; color: #1c2530; }
 small.warn { display: block; max-width: 14rem; }
-th .help { cursor: help; color: #1f5ea8; font-weight: normal; margin-left: 0.2rem; }
+.help { cursor: help; color: #1f5ea8; font-weight: normal; margin-left: 0.2rem; }
 .import-preview-rows { border: 0; min-width: 0; margin: 0; padding: 0; }
 .reservation-dialog { width: min(38rem, calc(100% - 3rem)); border: 1px solid #b8c2cf; border-radius: 6px; padding: 1rem; }
 .reservation-dialog::backdrop { background: rgb(28 37 48 / 45%); }

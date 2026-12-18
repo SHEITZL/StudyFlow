@@ -448,8 +448,9 @@ def assign_rows(
     db: Session, imp: ResultImport, row_ids: list[int] | None, *, study: Study | None = None, run_id: str | None = None,
     ignore: bool | None = None,
 ) -> int:
-    rows = [r for r in imp.rows if r.status != RowStatus.BOOKED and (row_ids is None or r.id in row_ids)]
-    if row_ids is not None and len(rows) != len(set(row_ids)):
+    selected_ids = set(row_ids) if row_ids is not None else None
+    rows = [r for r in imp.rows if r.status != RowStatus.BOOKED and (selected_ids is None or r.id in selected_ids)]
+    if selected_ids is not None and len(rows) != len(selected_ids):
         raise ImportFileError("row_not_open")
     if study is not None:
         if not eligible(study):

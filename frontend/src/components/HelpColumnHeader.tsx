@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import HelpHint from "./HelpHint";
 
 type Props = {
   children: ReactNode;
@@ -9,7 +10,7 @@ type Props = {
 export default function HelpColumnHeader({ children, help, className }: Props) {
   return (
     <th scope="col" className={className} title={help}>
-      {children}<span className="help" aria-hidden="true">ⓘ</span>
+      {children}<HelpHint />
     </th>
   );
 }

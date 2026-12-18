@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { send, type Article } from "../api";
 import { useCan } from "../auth";
-import { useI18n } from "../i18n";
+import HelpHint from "../components/HelpHint";
+import { useI18n, type MessageKey } from "../i18n";
 import { useFetch } from "../useFetch";
 
 type Draft = Partial<Article> & { article_no: string; name: string };
+type ArticleHelp = Extract<MessageKey, `articleHelp.${string}`>;
 const EMPTY: Draft = {
   article_no: "",
   name: "",
@@ -23,6 +25,16 @@ export default function ArticlesPage() {
   const { data, error, reload } = useFetch<Article[]>(`/articles?q=${encodeURIComponent(query)}&limit=300`);
   const [draft, setDraft] = useState<(Draft & { id?: number }) | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const helpPrefix = useId();
+  const showHelp = draft !== null && draft.id === undefined;
+  const helpId = (hint: ArticleHelp) => `${helpPrefix}-${hint}`;
+  const describedBy = (hint: ArticleHelp) => showHelp ? helpId(hint) : undefined;
+
+  const caption = (label: string, hint: ArticleHelp) => {
+    if (!showHelp) return label;
+    const text = t(hint);
+    return <span title={text}>{label}<HelpHint description={{ id: helpId(hint), text }} /></span>;
+  };
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -42,11 +54,12 @@ export default function ArticlesPage() {
     }
   }
 
-  const field = <K extends keyof Draft>(key: K, label: string, type: "text" | "number" = "text", disabled = false) => (
+  const field = <K extends keyof Draft>(key: K, label: string, hint: ArticleHelp, type: "text" | "number" = "text", disabled = false) => (
     <label>
-      {label}
+      {caption(label, hint)}
       <input
         type={type}
+        aria-describedby={describedBy(hint)}
         value={(draft?.[key] as string | number | null | undefined) ?? ""}
         disabled={disabled}
         min={type === "number" ? 0 : undefined}
@@ -75,37 +88,40 @@ export default function ArticlesPage() {
 
       {draft && (
         <form className="card form" onSubmit={save}>
-          {field("article_no", t("articles.no"), "text", Boolean(draft.id))}
-          {field("name", t("common.name"))}
-          {field("category", t("articles.category"))}
-          {field("platform", t("articles.platform"))}
-          {field("material_unit", t("articles.materialUnit"))}
-          {field("consumption_per_material_unit", t("articles.perUnit"), "number")}
-          {field("material_units_per_package", t("articles.perPackage"), "number")}
-          {field("lead_time_days", t("articles.leadTime"), "number")}
+          {field("article_no", t("articles.no"), "articleHelp.no", "text", Boolean(draft.id))}
+          {field("name", t("common.name"), "articleHelp.name")}
+          {field("category", t("articles.category"), "articleHelp.category")}
+          {field("platform", t("articles.platform"), "articleHelp.platform")}
+          {field("material_unit", t("articles.materialUnit"), "articleHelp.materialUnit")}
+          {field("consumption_per_material_unit", t("articles.perUnit"), "articleHelp.perUnit", "number")}
+          {field("material_units_per_package", t("articles.perPackage"), "articleHelp.perPackage", "number")}
+          {field("lead_time_days", t("articles.leadTime"), "articleHelp.leadTime", "number")}
           <label className="check">
             <input
               type="checkbox"
+              aria-describedby={describedBy("articleHelp.placeholder")}
               checked={Boolean(draft.is_placeholder)}
               onChange={(e) => setDraft({ ...draft, is_placeholder: e.target.checked })}
             />
-            {t("articles.placeholder")}
+            {caption(t("articles.placeholder"), "articleHelp.placeholder")}
           </label>
           <label className="check">
             <input
               type="checkbox"
+              aria-describedby={describedBy("articleHelp.semiFinished")}
               checked={Boolean(draft.is_semi_finished)}
               onChange={(e) => setDraft({ ...draft, is_semi_finished: e.target.checked })}
             />
-            {t("articles.semiFinished")}
+            {caption(t("articles.semiFinished"), "articleHelp.semiFinished")}
           </label>
           <label className="check">
             <input
               type="checkbox"
+              aria-describedby={describedBy("articleHelp.dualLot")}
               checked={Boolean(draft.dual_lot)}
               onChange={(e) => setDraft({ ...draft, dual_lot: e.target.checked })}
             />
-            {t("articles.dualLot")}
+            {caption(t("articles.dualLot"), "articleHelp.dualLot")}
           </label>
           {formError && <p className="error">{formError}</p>}
           <div className="actions">

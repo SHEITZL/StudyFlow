@@ -10,7 +10,7 @@ Status (Start, Abschluss, Archiv, Wiederöffnung), Materialbedarfsberechnung, St
 (FR-/UA-Chargen, Verfalls- und Bulk-Datum, Zuordnung zu Bestellpositionen), Bestand (Buchungsjournal mit Stornos,
 Reservierung und Freigabe, Chargenbindung) und Materialdeckung (Startbedingung, Systemstatus "Material verfügbar").
 Lieferformular (Excel-Export mit Formular-/Positionsnummern, Import mit Dublettenschutz, Prüf- und Zuordnungsdialog)
-sind ebenfalls umgesetzt. Geräteimport (UniCAP-Ergebnisdatei, Verbrauchsbuchung je Einzelbestimmung mit Zuordnung zu
+sind ebenfalls umgesetzt. **Verbrauch buchen** (UniCAP-Ergebnisdatei, Verbrauchsbuchung je Einzelbestimmung mit Zuordnung zu
 Studie, Run und Charge, Dublettenschutz, Korrektur durch Gegenbuchung) ist umgesetzt. Die Dashboards (Studien,
 Bestellungen/Lieferungen, Materialbestand, gemeinsame Liste offener Importzuordnungen und eine Übersicht) sind
 vorhanden. SAP-Datumsabfrage und Fortschritt je Run folgen.
@@ -87,6 +87,16 @@ Punkt, 2 Replikate je Curve Control); bestehende Zeilen bleiben unverändert. Sp
 Darüberfahren. Beim horizontalen Scrollen bleibt die **Run-ID** links sichtbar und lässt sich weiter bearbeiten,
 solange das Studiendesign bearbeitet werden darf.
 
+## Artikel anlegen
+
+Unter **Artikel → Neu** steht neben den folgenden elf Feldern ein ⓘ mit einer Beschreibung beim Darüberfahren:
+
+- **Artikeldaten:** Artikelnummer, Name, Kategorie und Plattform.
+- **Einheiten und Lieferzeit:** Materialeinheit, Bestimmungen je Einheit, Einheiten je Kit und Lieferzeit (Tage).
+- **Checkboxen:** Platzhalter, Halbfertigware und FR-/UA-Lot.
+
+Die Hilfen erscheinen beim Anlegen. Beim Bearbeiten und in der Artikeltabelle sind sie ausgeblendet.
+
 ## Reagenzienkombinationen
 
 Alle Benutzer können die Kombinationen durchsuchen (Set, Test, Artikelnummer, Artikelname) und nach Test, Gerätetyp,
@@ -155,12 +165,20 @@ zählen zur Bestandsdeckung, sobald sie geliefert, gebucht und der Studie zugeor
 Alternativ kannst du im Menü **Bestand** eine freie Charge öffnen und dort Studie, Plan-Lot, Gerätetyp und Menge
 für die Reservierung angeben.
 
-## Geräteimport
+## Verbrauch buchen
 
-Unter „Geräteimport“ wird die UniCAP-Ergebnisdatei geladen. StudyFlow wertet die Einzelbestimmungen aus
+Unter **Verbrauch buchen** wird die UniCAP-Ergebnisdatei geladen. StudyFlow wertet die Einzelbestimmungen aus
 `[RESULTS]` bis vor `[MEAN]` aus und prüft Test, Studie, Run, Charge, Verbrauchsregel und verfügbaren Bestand.
-Die Verbrauchsbuchung muss bestätigt werden. Eine Gegenbuchung öffnet eine bereits gebuchte Zeile zur Korrektur.
-„Offene Zuordnungen“ bündelt offene Zeilen beider Importe und führt zur Bearbeitung in den jeweiligen Importdialog.
+Die Datei wird beim Hochladen als Import gespeichert. Verbrauch entsteht erst durch die Buchung.
+
+Mit **Alle offenen Zeilen auswählen** im Kopf der Ergebnistabelle markierst du alle offenen Zeilen, auch solche
+mit fehlender Zuordnung. Gebuchte und bereits ignorierte Zeilen bleiben bei der Sammelauswahl außen vor.
+Du kannst einzelne Zeilen abwählen. Die Schaltfläche **Ignorieren** zeigt die Anzahl der markierten offenen
+Zeilen, etwa **12 Zeilen ignorieren**. Nach der Aktion aktualisiert sich die Tabelle, und die Auswahl wird geleert.
+
+Ignorierte Zeilen bleiben im Import nachvollziehbar und lassen sich über **Wieder öffnen** erneut bearbeiten.
+Bei bereits gebuchten Zeilen öffnet **Verbrauch zurückbuchen** die Zeile per Gegenbuchung zur Korrektur.
+**Offene Zuordnungen** bündelt offene Zeilen beider Importe und führt zur Bearbeitung in den jeweiligen Importdialog.
 
 ## Umgebungsvariablen
 
