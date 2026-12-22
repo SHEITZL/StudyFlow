@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.run_schema import RunIO
 from app.auth.deps import actor_of, current_user, require
 from app.auth.permissions import Decision, decide
 from app.db import get_db, utcnow
@@ -31,35 +32,13 @@ from app.services.readiness import closing_blockers, start_readiness
 
 router = APIRouter(prefix="/api/studies", tags=["studies"])
 
-Count = Annotated[int | None, Field(ge=0, le=1_000_000)]
-TEXT_RUN_FIELDS = ("run_id", "block_id", "plan_lot", "timepoint", "condition", "instrument", "device_type")
+TEXT_RUN_FIELDS = ("run_id", "run_group_id", "block_id", "plan_lot", "timepoint", "condition", "instrument", "device_type")
 RUN_FIELDS = TEXT_RUN_FIELDS + design.REQUIRED_INT_RUN_FIELDS
 
 ScopeName = Literal[SCOPES]  # type: ignore[valid-type]
 DeadScopeName = Literal[DEAD_VOLUME_SCOPES]  # type: ignore[valid-type]
 WholeUnitMode = Literal[WHOLE_UNIT_MODES]  # type: ignore[valid-type]
 WholeUnitType = Literal["Kit", "Kit / Packung", "Well-Träger", "Flasche", "Kartusche", "Stück"]
-
-
-class RunIO(BaseModel):
-    run_id: str = Field(default="", max_length=50)
-    block_id: str = Field(default="", max_length=50)
-    plan_lot: str = Field(default="Lot 1", max_length=50)
-    timepoint: str = Field(default="", max_length=100)
-    condition: str = Field(default="", max_length=100)
-    instrument: str = Field(default="", max_length=100)
-    device_type: str = Field(default="", max_length=50)
-    samples: Count = None
-    sample_replicates: Count = None
-    pos_controls: Count = None
-    pos_replicates: Count = None
-    neg_controls: Count = None
-    neg_replicates: Count = None
-    calib_curves: Count = None
-    calib_points: Count = None
-    calib_replicates: Count = None
-    curve_controls: Count = None
-    cc_replicates: Count = None
 
 
 class MaterialIO(BaseModel):
@@ -586,6 +565,7 @@ def create_study(body: StudyCreate, db: Session = Depends(get_db), actor: User =
         comment=body.comment,
         parameters=params,
     )
+    _set_runs(s, [RunIO.model_validate(run) for run in template.run_plan])
     _store_version(db, s, actor.username)
     _status_event(db, s, actor.username, None, s.status)
     audit.record(db, actor.username, "create", "study", s.id, new=design_snapshot(s))

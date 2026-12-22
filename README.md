@@ -92,14 +92,30 @@ Studien-ID, Status und die verfügbaren Hauptaktionen stehen im Studienkopf. Vor
 die Startbereitschaft. Offene Punkte führen direkt zu **Prüfung und Hinweise**. Der Zugriff auf Designversionen
 richtet sich nach der Rollenmatrix.
 
-## Run-Eingabe
+## Run-Pläne in Vorlagen und Studien
 
-Run-Zeilen lassen sich kopieren (neue Run-ID, sonst gleiche Werte). Der Gerätetyp wird aus den Gerätetypen der aktiven
-Reagenzienkombinationen gewählt (`GET /api/device-types`), damit die Bedarfsberechnung passende Reagenzien findet.
-Neue Zeilen werden mit den Run-Standardwerten der Vorlage vorbelegt (Standard: 12 Kalibrierpunkte, 2 Replikate je
-Punkt, 2 Replikate je Curve Control); bestehende Zeilen bleiben unverändert. Spaltenköpfe erklären ihre Felder beim
-Darüberfahren. Beim horizontalen Scrollen bleibt die **Run-ID** links sichtbar und lässt sich weiter bearbeiten,
-solange das Studiendesign bearbeitet werden darf.
+Unter **Stammdaten → Vorlagen → Run-Plan (optional)** können Admins und Superuser Run-Gruppen hinterlegen.
+Beim Anlegen einer Studie übernimmt StudyFlow den Plan mit seinen Einzelruns und der Gruppenzuordnung. Ein leerer
+Run-Plan startet die Studie mit einer leeren Run-Liste. Bearbeite den übernommenen Plan unter **Studiendesign**.
+
+- **Gemeinsames Design bearbeiten.** Ändere in der Gruppenzeile Proben, Kontrollen, Kalibration, Gerätetyp, Bedingung
+  oder Plan-Lot für alle zugehörigen Runs. Beim Öffnen älterer Pläne fasst StudyFlow Zeilen mit übereinstimmenden
+  Designwerten zusammen. Einzelruns können unterschiedliche Zeitpunkte, Instrumente und Messblöcke haben.
+- **Anzahl ändern.** Bestätige die Eingabe mit Enter oder verlasse das Feld. Weitere Runs erhalten eigene Run-IDs.
+  Unterschiedliche Zeitpunkte, Instrumente und Messblöcke werden bei neu hinzugefügten Runs zur Einzelplanung
+  freigelassen. Beim Verkleinern entfallen die letzten Runs der Gruppe.
+- **Einzelruns aufklappen.** Über den Pfeil siehst und bearbeitest du die Run-ID und die individuellen Planungsangaben.
+  **Aus Gruppe lösen** macht den Run mit seinen bisherigen Angaben eigenständig. Danach lässt sich sein Design separat
+  bearbeiten. **Kopieren** erzeugt einen eigenständigen Run mit neuer ID. Änderungen werden mit der Vorlage oder dem
+  Studiendesign gespeichert.
+
+**Run-Gruppe hinzufügen** übernimmt für den ersten Run die Standardwerte der Vorlage. Voreingestellt sind 12
+Kalibrierpunkte, 2 Replikate je Kalibrierpunkt und 2 Replikate je Curve Control. Der Gerätetyp stammt aus den aktiven
+Reagenzienkombinationen (`GET /api/device-types`). Die Bedarfsberechnung, die runweise Startprüfung und der Ergebnisimport
+verwenden weiterhin die Einzelruns. Die gewählte Rundungsebene gilt auch für Runs in einer Gruppe.
+
+Bei Precision Single-site mit etablierter Kalibration kannst du eine Gruppe für den Initiallauf und eine zweite Gruppe
+für die 39 Folgeläufe mit Curve Control anlegen. Die Verteilung auf 20 Messtage wird je Einzelrun erfasst.
 
 ## Artikel anlegen
 

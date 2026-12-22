@@ -4,13 +4,10 @@ import { useCan, usePrivileged } from "../auth";
 import {
   send,
   type Assay,
-  type DeviceType,
   type Group,
   type Issue,
   type Material,
   type Run,
-  type RunNumberField,
-  type RunTextField,
   type StatusEvent,
   type Study,
   type TemplateParam,
@@ -18,19 +15,15 @@ import {
   type VersionEntry,
 } from "../api";
 import { useI18n } from "../i18n";
-import HelpColumnHeader from "../components/HelpColumnHeader";
+import RunEditor from "../components/RunEditor";
 import StudySection from "../components/StudySection";
+import { prepareRunGroups } from "../runGroups";
 import { useFetch } from "../useFetch";
 import DemandPanel from "./DemandPanel";
 import CoveragePanel from "./CoveragePanel";
 import MaterialsSection from "./MaterialsSection";
 import StudyStockReservations from "./StudyStockReservations";
 
-const TEXT_FIELDS: RunTextField[] = ["run_id", "block_id", "plan_lot", "timepoint", "condition", "instrument", "device_type"];
-const NUMBER_FIELDS: RunNumberField[] = [
-  "samples", "sample_replicates", "pos_controls", "pos_replicates", "neg_controls", "neg_replicates",
-  "calib_curves", "calib_points", "calib_replicates", "curve_controls", "cc_replicates",
-];
 const TOTAL_ROWS: (keyof Totals)[] = ["samples", "positive_controls", "negative_controls", "calibrator", "curve_controls", "total"];
 
 type Section = "data" | "design" | "material" | "checks" | "history";
@@ -40,12 +33,6 @@ const DEFAULT_SECTIONS: Record<Phase, Section[]> = {
   active: ["material"],
   done: ["history"],
 };
-
-/** Nächste freie Run-ID der Form R<n>. */
-function nextRunId(runs: Run[]): string {
-  const used = runs.map((r) => /^R(\d+)$/.exec(r.run_id)).filter(Boolean).map((m) => Number(m![1]));
-  return `R${Math.max(runs.length, ...used) + 1}`;
-}
 
 interface Form {
   assay_id: number | null;
@@ -67,7 +54,7 @@ function toForm(s: Study): Form {
     planned_start: s.planned_start ?? "",
     comment: s.comment,
     parameters: { ...s.parameters },
-    runs: s.runs.map((r) => ({ ...r })),
+    runs: prepareRunGroups(s.runs),
     materials: s.materials.map((m) => ({ ...m })),
     reason: "",
   };
@@ -118,7 +105,6 @@ function StudyDetail({ id }: { id: string }) {
   const { data: study, error, reload } = useFetch<Study>(`/studies/${id}`);
   const assays = useFetch<Assay[]>("/assays");
   const groups = useFetch<Group[]>("/groups");
-  const deviceTypes = useFetch<DeviceType[]>("/device-types");
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -173,8 +159,6 @@ function StudyDetail({ id }: { id: string }) {
     setForm({ ...form, ...patch });
     setDirty(true);
   };
-  const editRun = (i: number, patch: Partial<Run>) =>
-    edit({ runs: form.runs.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
 
   async function act(fn: () => Promise<unknown>, okText?: string) {
     setMessage(null);
@@ -248,29 +232,6 @@ function StudyDetail({ id }: { id: string }) {
       nav("/");
     });
   };
-
-  const addRun = () => {
-    const last = form.runs[form.runs.length - 1];
-    const blank = Object.fromEntries(NUMBER_FIELDS.map((f) => [f, null])) as Record<RunNumberField, number | null>;
-    const texts = Object.fromEntries(TEXT_FIELDS.map((f) => [f, ""])) as Record<RunTextField, string>;
-    edit({
-      runs: [
-        ...form.runs,
-        {
-          ...blank, ...study.template.run_defaults, ...texts,
-          run_id: nextRunId(form.runs), plan_lot: last?.plan_lot ?? "Lot 1", device_type: last?.device_type ?? "",
-        },
-      ],
-    });
-  };
-
-  const copyRun = (i: number) =>
-    edit({ runs: [...form.runs.slice(0, i + 1), { ...form.runs[i], run_id: nextRunId(form.runs) }, ...form.runs.slice(i + 1)] });
-
-  // Gerätetypen mit Reagenzienkombination für den gewählten Test zuerst
-  const forAssay = (deviceTypes.data ?? []).filter((d) => form.assay_id !== null && d.assay_ids.includes(form.assay_id));
-  const otherDevices = (deviceTypes.data ?? []).filter((d) => !forAssay.includes(d));
-  const knownDevice = (v: string) => (deviceTypes.data ?? []).some((d) => d.device_type === v);
 
   const issueText = (i: Issue) => {
     const where = [i.ref, i.field && i.code.startsWith("run.") ? tr(`run.${i.field}`) : ""].filter(Boolean).join(" – ");
@@ -394,71 +355,10 @@ function StudyDetail({ id }: { id: string }) {
 
         <section className="card">
           <h3>{t("study.runs")}</h3>
-          <div className="scroll">
-            <table className="runs">
-              <thead>
-                <tr>
-                  {[...TEXT_FIELDS, ...NUMBER_FIELDS].map((f) => (
-                    <HelpColumnHeader key={f} help={tr(`runHelp.${f}`)}>{tr(`run.${f}`)}</HelpColumnHeader>
-                  ))}
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {form.runs.map((r, i) => (
-                  <tr key={i}>
-                    {TEXT_FIELDS.map((f) => (
-                      <td key={f}>
-                        {f === "device_type" ? (
-                          <select
-                            disabled={readOnly} value={r.device_type}
-                            title={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? t("study.unknownDevice") : undefined}
-                            className={r.device_type && deviceTypes.data && !knownDevice(r.device_type) ? "error" : undefined}
-                            onChange={(e) => editRun(i, { device_type: e.target.value })}
-                          >
-                            <option value="">–</option>
-                            {r.device_type && deviceTypes.data && !knownDevice(r.device_type) && (
-                              <option value={r.device_type}>{r.device_type} ({t("study.unknownDevice")})</option>
-                            )}
-                            {forAssay.map((d) => <option key={d.device_type} value={d.device_type}>{d.device_type}</option>)}
-                            {otherDevices.map((d) => (
-                              <option key={d.device_type} value={d.device_type}>
-                                {d.device_type}{form.assay_id !== null ? ` (${t("study.noSetForAssay")})` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input disabled={readOnly} value={r[f]} onChange={(e) => editRun(i, { [f]: e.target.value } as Partial<Run>)} />
-                        )}
-                      </td>
-                    ))}
-                    {NUMBER_FIELDS.map((f) => (
-                      <td key={f}>
-                        <input
-                          type="number"
-                          min={0}
-                          step={1}
-                          disabled={readOnly}
-                          className="narrow"
-                          value={r[f] ?? ""}
-                          onChange={(e) => editRun(i, { [f]: e.target.value === "" ? null : Number(e.target.value) } as Partial<Run>)}
-                        />
-                      </td>
-                    ))}
-                    <td className="actions-cell">
-                      {!readOnly && (
-                        <>
-                          <button onClick={() => copyRun(i)}>{t("study.copyRun")}</button>
-                          <button onClick={() => edit({ runs: form.runs.filter((_, j) => j !== i) })}>{t("common.remove")}</button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!readOnly && <p><button onClick={addRun}>{t("study.addRun")}</button></p>}
+          <RunEditor
+            runs={form.runs} defaults={study.template.run_defaults} assayId={form.assay_id} readOnly={readOnly}
+            onChange={(runs) => edit({ runs })}
+          />
         </section>
 
         <MaterialsSection

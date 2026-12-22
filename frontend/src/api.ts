@@ -130,6 +130,7 @@ export interface Template {
   name: string;
   id_prefix: string;
   run_defaults: Partial<Record<RunNumberField, number>>;
+  run_plan: Run[];
   description: string;
   start_condition: "full" | "per_run";
   version: number;
@@ -142,7 +143,7 @@ export type RunNumberField =
   | "calib_curves" | "calib_points" | "calib_replicates" | "curve_controls" | "cc_replicates";
 export type RunTextField = "run_id" | "block_id" | "plan_lot" | "timepoint" | "condition" | "instrument" | "device_type";
 
-export type Run = Record<RunTextField, string> & Record<RunNumberField, number | null>;
+export type Run = Record<RunTextField, string> & Record<RunNumberField, number | null> & { run_group_id?: string };
 
 export interface Totals {
   samples: number;

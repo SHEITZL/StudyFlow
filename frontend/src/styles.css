@@ -92,6 +92,13 @@ table.runs tr > :first-child {
   box-shadow: 1px 0 #b8c2cf;
 }
 table.runs thead th:first-child { background: #eaeff5; }
+table.run-groups .run-group-row, table.run-groups .run-group-row td:first-child { background: #f0f5fb; }
+table.run-groups .run-group-count { width: 4.7rem; }
+.run-group-toggle { background: transparent; border-color: transparent; color: #12355b; font-weight: 600; white-space: nowrap; }
+.run-group-toggle:hover { background: #dce8f5; }
+.run-group-mixed { color: #526579; }
+.run-member-id { display: flex; flex-wrap: wrap; gap: 0.35rem; padding-left: 0.5rem; max-width: 10rem; }
+.run-member-id button { background: #fff; color: #12355b; }
 input.narrow { width: 4.2rem; }
 input.wideinput { min-width: 18rem; }
 tr.total td { font-weight: 600; border-top: 2px solid #b8c2cf; }

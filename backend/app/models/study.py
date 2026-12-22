@@ -50,6 +50,7 @@ class StudyTemplate(Base):
     id_prefix: Mapped[str] = mapped_column(String(12), default="")
     # Vorbelegung neuer Run-Zeilen je Zählfeld, z. B. {"calib_points": 12}
     run_defaults: Mapped[dict] = mapped_column(JSON, default=dict)
+    run_plan: Mapped[list[dict]] = mapped_column(JSON, default=list)
     description: Mapped[str] = mapped_column(Text, default="")
     start_condition: Mapped[str] = mapped_column(String(20), default=StartCondition.FULL.value)
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -124,6 +125,7 @@ class StudyRun(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
     # Eindeutigkeit der Run-ID wird als Designprüfung gemeldet, damit Entwürfe speicherbar bleiben
     run_id: Mapped[str] = mapped_column(String(50))
+    run_group_id: Mapped[str] = mapped_column(String(50), default="")
     block_id: Mapped[str] = mapped_column(String(50), default="")
     plan_lot: Mapped[str] = mapped_column(String(50), default="Lot 1")
     timepoint: Mapped[str] = mapped_column(String(100), default="")

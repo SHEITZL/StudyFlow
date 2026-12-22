@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.run_schema import RunIO
 from app.auth.deps import require
 from app.db import get_db
 from app.domain.demand import ROUND_TO, SCOPES
@@ -50,6 +51,7 @@ class TemplateIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     id_prefix: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9]{0,12}$")] = ""
     run_defaults: dict[str, Annotated[int, Field(ge=0, le=1_000_000)]] = Field(default_factory=lambda: dict(STANDARD_RUN_DEFAULTS))
+    run_plan: list[RunIO] = Field(default_factory=list)
     description: str = ""
     start_condition: StartCondition = StartCondition.FULL
     active: bool = True
@@ -63,6 +65,7 @@ class TemplateOut(BaseModel):
     name: str
     id_prefix: str
     run_defaults: dict[str, int]
+    run_plan: list[RunIO]
     description: str
     start_condition: str
     version: int
@@ -111,20 +114,19 @@ def snapshot_of(t: StudyTemplate) -> dict:
 
 
 def _fill(t: StudyTemplate, body: TemplateIn) -> None:
-    t.parameters.clear()
-    t.parameters.extend(
-        TemplateParameter(
-            key=p.key,
-            label=p.label,
-            datatype=p.datatype.value,
-            unit=p.unit,
-            default_value=p.default_value,
-            choices=p.choices,
-            effect=p.effect.value,
-            position=i,
-        )
-        for i, p in enumerate(body.parameters)
-    )
+    existing = {p.key: p for p in t.parameters}
+    parameters = []
+    for i, p in enumerate(body.parameters):
+        parameter = existing.get(p.key) or TemplateParameter(key=p.key)
+        parameter.label = p.label
+        parameter.datatype = p.datatype.value
+        parameter.unit = p.unit
+        parameter.default_value = p.default_value
+        parameter.choices = p.choices
+        parameter.effect = p.effect.value
+        parameter.position = i
+        parameters.append(parameter)
+    t.parameters = parameters
 
 
 def _load(db: Session, template_id: int) -> StudyTemplate:
@@ -178,6 +180,7 @@ def create_template(body: TemplateIn, db: Session = Depends(get_db), actor: User
         name=body.name,
         id_prefix=body.id_prefix,
         run_defaults=body.run_defaults,
+        run_plan=[run.model_dump() for run in body.run_plan],
         description=body.description,
         start_condition=body.start_condition.value,
         active=body.active,
@@ -207,6 +210,8 @@ def update_template(
     t.name = body.name
     t.id_prefix = body.id_prefix
     t.run_defaults = body.run_defaults
+    if "run_plan" in body.model_fields_set:
+        t.run_plan = [run.model_dump() for run in body.run_plan]
     t.description = body.description
     t.start_condition = body.start_condition.value
     t.active = body.active

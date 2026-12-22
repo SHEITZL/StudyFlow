@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
-import { api, send, type ParamEffect, type ParamType, type RunNumberField, type Template, type TemplateParam } from "../api";
+import { api, send, type ParamEffect, type ParamType, type Template, type TemplateParam } from "../api";
 import { useCan } from "../auth";
+import RunEditor from "../components/RunEditor";
 import { useI18n } from "../i18n";
+import { prepareRunGroups, RUN_NUMBER_FIELDS } from "../runGroups";
 import { useFetch } from "../useFetch";
 
 const TYPES: ParamType[] = ["int", "decimal", "text", "bool", "choice", "date"];
@@ -36,25 +38,13 @@ function withEffect(p: TemplateParam, effect: ParamEffect): TemplateParam {
   return normalize({ ...p, effect, datatype: spec.datatype, choices });
 }
 
-interface Draft {
+type Draft = Omit<Template, "id" | "version"> & {
   id?: number;
-  name: string;
-  id_prefix: string;
-  run_defaults: Partial<Record<RunNumberField, number>>;
-  description: string;
-  start_condition: "full" | "per_run";
-  active: boolean;
-  parameters: TemplateParam[];
-}
-
-const RUN_NUMBER_FIELDS: RunNumberField[] = [
-  "samples", "sample_replicates", "pos_controls", "pos_replicates", "neg_controls", "neg_replicates",
-  "calib_curves", "calib_points", "calib_replicates", "curve_controls", "cc_replicates",
-];
+};
 
 const EMPTY: Draft = {
   name: "", id_prefix: "", run_defaults: { calib_points: 12, calib_replicates: 2, cc_replicates: 2 },
-  description: "", start_condition: "full", active: true, parameters: [],
+  run_plan: [], description: "", start_condition: "full", active: true, parameters: [],
 };
 const EMPTY_PARAM: TemplateParam = { key: "", label: "", datatype: "text", unit: "", default_value: null, choices: null, effect: "none" };
 
@@ -204,6 +194,14 @@ export default function TemplatesPage() {
             ))}
           </div>
 
+          <h2>{t("templates.runPlan")}</h2>
+          <p className="muted">{t("templates.runPlanHint")}</p>
+          <RunEditor
+            key={draft.id ?? "new"}
+            runs={draft.run_plan} defaults={draft.run_defaults} readOnly={readOnly}
+            onChange={(run_plan) => setDraft({ ...draft, run_plan })}
+          />
+
           <h2>{t("templates.params")}</h2>
           <div className="scroll">
             <table>
@@ -327,7 +325,9 @@ export default function TemplatesPage() {
           </thead>
           <tbody>
             {data.map((x) => (
-              <tr key={x.id} className={`clickable${x.active ? "" : " muted"}`} onClick={() => setDraft({ ...x })}>
+              <tr key={x.id} className={`clickable${x.active ? "" : " muted"}`}
+                onClick={() => setDraft({ ...x, run_plan: prepareRunGroups(x.run_plan ?? []) })}
+              >
                 <td>{x.name}</td>
                 <td>{x.id_prefix || <span className="warn">–</span>}</td>
                 <td>{tr(`start.${x.start_condition}`)}</td>

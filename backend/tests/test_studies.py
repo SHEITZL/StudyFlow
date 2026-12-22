@@ -83,6 +83,17 @@ def test_template_update_bumps_version_and_does_not_touch_existing_studies(clien
     assert again["template"]["version"] == 1 and len(again["template"]["parameters"]) == 4
 
 
+def test_saving_a_run_plan_keeps_existing_template_parameters(client, template):
+    url = f"/api/templates/{template['id']}"
+    body = {**template, "run_plan": [RUN]}
+    response = client.put(url, json=body)
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["parameters"] == template["parameters"]
+    assert updated["run_plan"][0]["run_id"] == "R1"
+    assert updated["version"] == template["version"] + 1
+
+
 def test_deleted_template_is_hidden_but_kept(client, template):
     assert client.delete(f"/api/templates/{template['id']}").status_code == 204
     assert client.get("/api/templates").json() == []
@@ -96,12 +107,72 @@ def test_deleted_template_is_hidden_but_kept(client, template):
 def test_new_study_is_a_draft_with_defaults_and_open_issues(client, template):
     s = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).json()
     assert s["status"] == "draft" and s["version"] == 1 and s["owner"] == ADMIN.upper()
+    assert s["runs"] == []
     assert s["parameters"]["general_buffer_pct"] == 0.0  # Standardwert 0 ist ein Wert
     assert s["parameters"]["sample_diluent_ul"] is None
     codes = {i["code"] for i in s["issues"]}
     assert {"general.assay_missing", "general.group_missing", "general.planned_start_missing", "runs.none"} <= codes
     assert {"ref": "sample_diluent_ul", "field": "", "code": "param.missing"} in s["issues"]
     assert client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).status_code == 409
+
+
+def test_study_copies_template_run_plan_and_edits_it_independently(client, refs, user_headers):
+    plan = [RUN, {"run_id": "R2", "block_id": "B1", "plan_lot": "Lot 2", "samples": 0}]
+    template_body = {"name": "Linearity", "id_prefix": "LIN", "run_plan": plan}
+    response = client.post("/api/templates", json=template_body)
+    assert response.status_code == 201, response.text
+    template = response.json()
+    template_url = f"/api/templates/{template['id']}"
+    saved_plan = template["run_plan"]
+    assert [run["run_id"] for run in saved_plan] == ["R1", "R2"]
+
+    body = {"template_id": template["id"], "assay_id": refs[0]["id"]}
+    response = client.post("/api/studies", json=body, headers=user_headers)
+    assert response.status_code == 201, response.text
+    study = response.json()
+    study_url = f"/api/studies/{study['id']}"
+    assert [{k: v for k, v in run.items() if k != "id"} for run in study["runs"]] == saved_plan
+    assert study["totals"]["samples"] == 20
+    assert client.get(f"{study_url}/versions/1").json()["snapshot"]["runs"] == saved_plan
+
+    edited = full_update(study, refs, runs=[{**study["runs"][0], "samples": 17}], parameters={})
+    response = client.put(study_url, json=edited, headers=user_headers)
+    assert response.status_code == 200, response.text
+    assert [(r["run_id"], r["samples"]) for r in response.json()["runs"]] == [("R1", 17)]
+    assert client.get(template_url).json()["run_plan"] == saved_plan
+
+    legacy_update = {"name": "Linearität", "id_prefix": "LIN"}
+    assert client.put(template_url, json=legacy_update).json()["run_plan"] == saved_plan
+    bad_update = {**legacy_update, "run_plan": [{"run_id": "R1", "samples": -1}]}
+    assert client.put(template_url, json=bad_update).status_code == 422
+    assert client.put(template_url, json={**legacy_update, "run_plan": []}).json()["run_plan"] == []
+    assert client.post("/api/studies", json=body, headers=user_headers).json()["runs"] == []
+    assert client.get(study_url).json()["runs"][0]["samples"] == 17
+
+
+def test_study_keeps_run_groups_across_creation_edit_and_copy(client, template, refs):
+    plan = [
+        {**RUN, "run_group_id": "G1"},
+        {**RUN, "run_id": "R2", "run_group_id": "G1", "timepoint": "T1"},
+    ]
+    template_url = f"/api/templates/{template['id']}"
+    assert client.put(template_url, json={**template, "run_plan": plan}).status_code == 200
+    study = client.post("/api/studies", json={"code": "S1", "template_id": template["id"]}).json()
+    study_url = f"/api/studies/{study['id']}"
+    assert [r["run_group_id"] for r in study["runs"]] == ["G1", "G1"]
+    assert study["totals"]["samples"] == 40
+
+    plan[1] = {**plan[1], "run_group_id": "G2", "samples": 12}
+    response = client.put(study_url, json=full_update(study, refs, runs=plan))
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert saved["totals"]["samples"] == 44
+    copied = client.post(f"{study_url}/copy", json={"code": "S2"}).json()
+    for data in (saved, client.get(study_url).json(), copied):
+        assert [(r["run_id"], r["run_group_id"], r["timepoint"]) for r in data["runs"]] == [
+            ("R1", "G1", "T0"), ("R2", "G2", "T1"),
+        ]
+    assert [r["run_group_id"] for r in client.get(template_url).json()["run_plan"]] == ["G1", "G1"]
 
 
 def test_design_update_totals_and_versioning(client, template, refs):
